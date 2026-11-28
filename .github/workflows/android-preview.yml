@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   apk:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       GROUP_INVITES: ${{ inputs.group_invites }}
     steps:
@@ -22,8 +22,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install Android SDK platform
-        run: sdkmanager 'platforms;android-36'
+      - name: Ensure Android SDK Platform 36 is available
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36'
+          fi
       - name: Build debug APK
         run: |
           ./gradlew --no-daemon testDebugUnitTest assembleDebug \
