@@ -37,7 +37,8 @@ jobs:
           fi
       - name: Build debug APK
         run: |
-          ./gradlew --no-daemon testDebugUnitTest assembleDebug \
+          ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx4g --max-workers=2 \
+            testDebugUnitTest assembleDebug \
             -PonechatDebugApiBaseUrl=https://milocore.onrender.com \
             -PonechatDebugWsBaseUrl=wss://milocore.onrender.com \
             -PonechatGroupInvites="$GROUP_INVITES"
