@@ -1,0 +1,187 @@
+package com.onechat.app.connect
+
+import com.onechat.app.auth.AuthFailure
+import com.onechat.app.auth.AuthSession
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+internal enum class ConnectTab(val title: String) {
+    Chats("Chats"), Channels("Channels"), Friends("Friends"), Plans("Plans"), Jam("Jam"),
+}
+
+internal data class Conversation(
+    val id: String,
+    val name: String,
+    val channel: Boolean,
+    val preview: String? = null,
+    val lastMessageAt: String? = null,
+    val unread: Int? = null,
+) {
+    val key get() = if (channel) "channel:$id" else "dm:$id"
+}
+
+internal data class ChatMessage(
+    val id: String,
+    val content: String,
+    val sender: String?,
+    val createdAt: String,
+    val mine: Boolean,
+    val attachment: ChatAttachment?,
+    val receipt: MessageReceipt,
+)
+internal enum class MessageReceipt {
+    Sent, Delivered, Read;
+
+    companion object {
+        fun parse(value: String): MessageReceipt? = entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
+    }
+}
+
+internal data class ChatPage(val messages: List<ChatMessage>, val olderCursor: String?)
+
+internal data class ChannelMember(val id: String, val name: String, val role: String)
+internal data class ChannelDetails(val members: List<ChannelMember>, val eligibleFriends: List<Conversation>)
+
+internal class ConnectApi(private val session: AuthSession) {
+    fun summaries(): List<Conversation> = try {
+        decode {
+            JSONArray(session.get("/api/conversations")).objects {
+                Conversation(
+                    id = it.getString("id"),
+                    name = it.getString("name"),
+                    channel = it.getString("kind") == "channel",
+                    preview = it.optString("preview").takeUnless { value -> value.isBlank() || it.isNull("preview") },
+                    lastMessageAt = it.optString("lastMessageAt").takeUnless { value -> value.isBlank() || it.isNull("lastMessageAt") },
+                    unread = if (it.isNull("unread")) null else it.getInt("unread"),
+                )
+            }
+        }
+    } catch (error: AuthFailure) {
+        if (error.status != 404) throw error
+        friends() + channels()
+    }
+
+    fun channels() = decode {
+        val array = JSONObject(session.get("/api/channels/")).optJSONArray("channels") ?: JSONArray()
+        array.objects { Conversation(it.getString("id"), it.getString("name"), channel = true) }
+    }
+
+    fun friends() = decode {
+        JSONArray(session.get("/api/friends"))
+            .objects { Conversation(it.getString("id"), it.getString("name"), channel = false) }
+    }
+
+    fun searchFriends(username: String) = decode {
+        JSONObject(session.get("/api/users", mapOf("username" to username))).getJSONArray("users")
+            .objects { Conversation(it.getString("id"), it.getString("username"), channel = false) }
+    }
+
+    fun friendRequests(outgoing: Boolean) = decode {
+        val type = if (outgoing) "outgoing" else "incoming"
+        JSONObject(session.get("/api/friend-requests/", mapOf("type" to type))).getJSONArray("send")
+            .objects { Conversation(it.getString("id"), it.getString("name"), channel = false) }
+    }
+
+    fun removeFriend(person: Conversation) {
+        session.mutate("/api/friends/${person.id}", "DELETE")
+    }
+
+    fun channelDetails(channel: Conversation, accountId: String) = decode {
+        val body = JSONObject(session.get("/api/channels/${channel.id}/members/"))
+        val members = body.getJSONObject("members").getJSONArray("members").objects {
+            ChannelMember(it.getString("userID"), it.getString("username"), it.getString("role"))
+        }
+        val role = members.firstOrNull { it.id == accountId }?.role
+        val memberIds = members.mapTo(hashSetOf()) { it.id }
+        val eligible = if (role == "owner" || role == "admin") friends().filter { it.id !in memberIds }
+        else emptyList()
+        ChannelDetails(members, eligible)
+    }
+
+    fun renameChannel(channel: Conversation, name: String) {
+        session.put("/api/channels/${channel.id}/", JSONObject().put("name", name))
+    }
+
+    fun addChannelMember(channel: Conversation, member: Conversation) {
+        session.post("/api/channels/${channel.id}/members/${member.id}", JSONObject())
+    }
+
+    fun removeChannelMember(channel: Conversation, member: ChannelMember) {
+        session.mutate("/api/channels/${channel.id}/members/${member.id}/", "DELETE")
+    }
+
+    fun updateChannelRole(channel: Conversation, member: ChannelMember, role: String) {
+        session.put("/api/channels/${channel.id}/members/${member.id}/role", JSONObject().put("role", role))
+    }
+
+    fun sendFriendRequest(person: Conversation) {
+        session.post("/api/friend-requests/", JSONObject().put("userId", person.id))
+    }
+
+    fun cancelFriendRequest(person: Conversation) {
+        session.mutate("/api/friend-requests/${person.id}/outgoing", "DELETE")
+    }
+
+    fun respondToFriendRequest(person: Conversation, accept: Boolean) {
+        val path = "/api/friend-requests/${person.id}"
+        if (accept) session.mutate("$path/accept", "PUT") else session.mutate("$path/", "DELETE")
+    }
+
+    fun createChannel(name: String) = decode {
+        val channel = JSONObject(session.post("/api/channels/", JSONObject().put("name", name)))
+        Conversation(channel.getString("id"), channel.getString("name"), channel = true)
+    }
+
+    fun history(conversation: Conversation, cursor: String? = null) = decode {
+        val kind = if (conversation.channel) "channel" else "dm"
+        val query = buildMap {
+            put("limit", "50")
+            put("cursorFormat", "stable")
+            if (cursor != null) put("cursor", cursor)
+        }
+        val json = JSONObject(session.get("/api/chats/$kind/${conversation.id}", query))
+        val messages = json.optJSONArray("messages") ?: JSONArray()
+        ChatPage(
+            messages.objects { chatMessage(it) }.asReversed().distinctBy { it.id },
+            json.optString("nextCursor").takeIf {
+                json.optBoolean("hasMore") && !json.isNull("nextCursor") && it.isNotBlank() && it != cursor
+            },
+        )
+    }
+
+    fun markChannelRead(channel: Conversation, messageId: String) {
+        session.put("/api/chats/channel/${channel.id}/read", JSONObject().put("messageId", messageId))
+    }
+
+    fun sendMessage(conversation: Conversation, text: String) = decode {
+        val kind = if (conversation.channel) "channel" else "dm"
+        val target = if (conversation.channel) "channelId" else "receiverId"
+        val body = JSONObject().put("type", kind).put(target, conversation.id).put("content", text)
+        chatMessage(JSONObject(session.post("/api/messages", body)))
+    }
+
+    fun deleteMessage(message: ChatMessage, forEveryone: Boolean) {
+        val scope = if (forEveryone) "everyone" else "me"
+        session.delete("/api/messages/${message.id}", JSONObject().put("scope", scope))
+    }
+
+    private fun <T> JSONArray.objects(map: (JSONObject) -> T): List<T> =
+        List(length()) { map(getJSONObject(it)) }
+
+    private fun <T> decode(read: () -> T): T = try {
+        read()
+    } catch (_: JSONException) {
+        throw AuthFailure("Onechat returned an unexpected response. Try refreshing.")
+    }
+}
+
+internal fun chatMessage(json: JSONObject, mine: Boolean = json.optBoolean("isMine")) = ChatMessage(
+    id = json.getString("id"),
+    content = json.optString("content").takeUnless { json.isNull("content") }.orEmpty(),
+    sender = json.optJSONObject("sender")?.optString("name"),
+    createdAt = json.optString("createdAt"),
+    mine = mine,
+    attachment = json.chatAttachment(),
+    receipt = MessageReceipt.parse(json.optString("status")) ?: MessageReceipt.Sent,
+)

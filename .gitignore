@@ -1,0 +1,11 @@
+.gradle/
+.kotlin/
+.idea/
+**/build/
+local.properties
+*.jks
+*.keystore
+*.hprof
+
+# Firebase client configuration is environment-specific.
+google-services.json
