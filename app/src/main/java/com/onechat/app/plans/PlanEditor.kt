@@ -1,5 +1,6 @@
 package com.onechat.app.plans
 
+import com.onechat.app.ui.theme.onechatFieldColors
 import com.onechat.app.ui.theme.OnechatNotice
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
@@ -64,8 +65,8 @@ internal fun PlanEditor(
                 Text(steps[step])
                 when (step) {
                     0 -> {
-                        OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, enabled = !busy)
-                        OutlinedTextField(description, { description = it }, label = { Text("Description (optional)") }, enabled = !busy)
+                        OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, enabled = !busy, colors = onechatFieldColors())
+                        OutlinedTextField(description, { description = it }, label = { Text("Description (optional)") }, enabled = !busy, colors = onechatFieldColors())
                     }
                     1 -> {
                         PlanTimeButton("Starts", startsAt, !busy) { start = it.toString() }
@@ -76,7 +77,7 @@ internal fun PlanEditor(
                             TextButton(onClick = { end = startsAt.plusHours(1).toString() }, enabled = !busy) { Text("Add end time") }
                         }
                         if (!validTime) Text("Choose valid local times and an end time after the start.")
-                        OutlinedTextField(location, { location = it }, label = { Text("Location (optional)") }, enabled = !busy)
+                        OutlinedTextField(location, { location = it }, label = { Text("Location (optional)") }, enabled = !busy, colors = onechatFieldColors())
                     }
                     2 -> Text(participantLabel)
                     3 -> {

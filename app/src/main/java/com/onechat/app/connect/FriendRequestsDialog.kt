@@ -1,6 +1,13 @@
 package com.onechat.app.connect
 
+import com.onechat.app.ui.theme.onechatFieldColors
 import com.onechat.app.ui.theme.OnechatNotice
+import com.onechat.app.ui.theme.OnechatAvatar
+import com.onechat.app.ui.theme.OnechatPanel
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,12 +43,14 @@ internal fun FriendRequestsDialog(model: AuthViewModel, onDismiss: () -> Unit) {
         title = { Text("Add friends") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (destination in FriendDirectory.entries) {
-                        TextButton(
-                            onClick = { model.openFriendDirectory(destination) },
-                            enabled = !model.busy && destination != directory,
-                        ) { Text(destination.title) }
+                        FilterChip(
+                            selected = destination == directory,
+                            onClick = { if (destination != directory) model.openFriendDirectory(destination) },
+                            enabled = !model.busy,
+                            label = { Text(destination.title) },
+                        )
                     }
                 }
                 if (directory == FriendDirectory.Search) {
@@ -52,6 +61,7 @@ internal fun FriendRequestsDialog(model: AuthViewModel, onDismiss: () -> Unit) {
                         singleLine = true,
                         enabled = !model.busy,
                         modifier = Modifier.fillMaxWidth(),
+                        colors = onechatFieldColors(),
                     )
                     Button(
                         onClick = { model.searchFriends(query.trim()) },
@@ -63,10 +73,13 @@ internal fun FriendRequestsDialog(model: AuthViewModel, onDismiss: () -> Unit) {
                 if (!model.busy && model.directoryLoaded && model.directoryPeople.isEmpty()) {
                     Text(if (directory == FriendDirectory.Search) "No matching users" else "No requests")
                 }
-                LazyColumn(Modifier.heightIn(max = 240.dp)) {
+                LazyColumn(Modifier.heightIn(max = 240.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(model.directoryPeople, key = { it.id }) { person ->
-                        Column {
-                            Text(person.name)
+                        OnechatPanel {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OnechatAvatar(person.name, size = 34.dp)
+                                Text(person.name, style = MaterialTheme.typography.titleSmall)
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 when (directory) {
                                     FriendDirectory.Search -> TextButton(

@@ -7,7 +7,7 @@ import org.json.JSONException
 import org.json.JSONObject
 
 internal enum class ConnectTab(val title: String) {
-    Chats("Chats"), Channels("Channels"), Friends("Friends"), Plans("Plans"), Jam("Jam"),
+    Chats("Chats"), Channels("Channels"), Friends("Friends"), Plans("Plans"),
 }
 
 internal data class Conversation(

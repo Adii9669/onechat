@@ -22,7 +22,7 @@ The website APK at `../frontend/public/onechat.apk` has version code 1 and an An
 
 ## Install a GitHub preview on a phone
 
-In GitHub Actions, run **Build Android preview**, then download `Onechat-Preview.apk` from the resulting prerelease on your phone. The preview uses the live Go API at `https://milocore.onrender.com` and installs as `com.onechat.app.debug`. Enable the workflow's group invites option only when the live backend has the invite routes enabled.
+[Download the latest Android preview](https://github.com/Adii9669/onechat/releases/latest/download/Onechat-Preview.apk). Run **Build Android preview** in GitHub Actions to publish a new APK. Leave **Show this APK under GitHub Latest release** on for the direct download link, or turn it off to publish a separate prerelease. The APK is a debug preview connected to the live Go API and installs as `com.onechat.app.debug`. Enable the group invites option only when the live API supports it.
 
 Each clean GitHub runner can generate a different debug signing key. If Android rejects an update because the signature changed, uninstall the previous preview and install the new APK. Uninstalling clears the preview's local session and cache.
 
@@ -61,7 +61,7 @@ Open a DM or channel and tap **Create plan**. Enter details and local times, rev
 
 Use **Details** in a conversation to inspect plans, files, links and media from loaded history. As a channel owner or admin, test rename, directly adding members, and member removal. As owner, promote a member to admin and verify the change with a separate account. Use the updated Go backend to test the repaired role route.
 
-Open **Jam** and try Radio and Audius, add a track to the queue, and test the mini-player. Check background playback and lock-screen controls. Return to a conversation while something is playing and tap **Share Jam**. Open the card on another client and select **Tune in**. The first build with Jam requires Gradle to download the Media3 modules.
+After Jam returns to the Android UI in Phase 9, open **Jam** and try Radio and Audius, add a track to the queue, and test the mini-player. Check background playback and lock-screen controls. Return to a conversation while something is playing and tap **Share Jam**. Open the card on another client and select **Tune in**. The first build with Jam requires Gradle to download the Media3 modules.
 
 ## Test offline history
 
@@ -126,3 +126,7 @@ export PATH="$ANDROID_HOME/platform-tools:$PATH"
 ```
 
 The emulator build defaults to `10.0.2.2:8000`, so it can reach the host development API without USB reverse. Use the invite, chat, plans, offline and accessibility checks above. Device checks need a fresh install of the current APK. Push and signed upgrade still require their separately approved configuration.
+
+## Identify the redesigned debug build
+
+The current native build opens with a dark **Onechat** sign-in card with amber controls. After sign-in, Chats has circular avatars, slim row dividers, Iris unread badges and an icon-based bottom bar. If those changes are absent, use the pixel35 rebuild and install commands above and launch the native debug package explicitly.

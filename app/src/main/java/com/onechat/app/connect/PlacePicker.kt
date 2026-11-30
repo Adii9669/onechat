@@ -1,10 +1,15 @@
 package com.onechat.app.connect
 
+import com.onechat.app.ui.theme.onechatFieldColors
 import com.onechat.app.ui.theme.OnechatNotice
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -96,7 +101,7 @@ internal fun PlacePicker(onDismiss: () -> Unit, onUse: (String) -> Unit) {
             Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(query, { query = it.take(200) }, label = { Text("Place or address") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                    singleLine = true, modifier = Modifier.fillMaxWidth(), colors = onechatFieldColors())
                 TextButton(onClick = { search = query.trim(); searchAttempt++ }, enabled = query.trim().length >= 2 && !loading) {
                     Text("Search")
                 }
@@ -105,7 +110,8 @@ internal fun PlacePicker(onDismiss: () -> Unit, onUse: (String) -> Unit) {
                     status?.let { OnechatNotice(it) }
                     results.forEach { place ->
                         TextButton(onClick = { use(place.label, "${place.latitude},${place.longitude}") }) {
-                            Text(place.label)
+                            Icon(Icons.Outlined.Place, contentDescription = null)
+                            Text(place.label, Modifier.padding(start = 8.dp))
                         }
                     }
                 }

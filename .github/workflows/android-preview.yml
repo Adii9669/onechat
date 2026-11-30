@@ -3,6 +3,10 @@ name: Build Android preview
 on:
   workflow_dispatch:
     inputs:
+      publish_latest:
+        description: Show this APK under GitHub Latest release
+        type: boolean
+        default: true
       group_invites:
         description: Enable group invites when the live API has them enabled
         type: boolean
@@ -15,6 +19,7 @@ jobs:
   apk:
     runs-on: ubuntu-24.04
     env:
+      PUBLISH_LATEST: ${{ inputs.publish_latest }}
       GROUP_INVITES: ${{ inputs.group_invites }}
     steps:
       - uses: actions/checkout@v7
@@ -47,8 +52,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "android-preview-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" Onechat-Preview.apk \
+          badging="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging Onechat-Preview.apk)"
+          version_name="$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<< "$badging")"
+          test -n "$version_name"
+
+          release_flags=(--prerelease --latest=false)
+          if [[ "$PUBLISH_LATEST" == "true" ]]; then
+            release_flags=(--latest)
+          fi
+
+          gh release create "android-preview-${version_name}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" Onechat-Preview.apk \
             --target "$GITHUB_SHA" \
-            --title "Onechat Android preview $GITHUB_RUN_NUMBER" \
-            --notes "Debug APK connected to the live Onechat API. Installs alongside Onechat." \
-            --prerelease
+            --title "Onechat Android $version_name preview (build $GITHUB_RUN_NUMBER)" \
+            --notes "Debug preview APK connected to the live Onechat API. Installs as com.onechat.app.debug alongside Onechat." \
+            "${release_flags[@]}"
