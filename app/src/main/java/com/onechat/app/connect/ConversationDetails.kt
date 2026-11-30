@@ -218,13 +218,19 @@ private val linkPattern = Regex("https?://[^\\s<>\"]+", RegexOption.IGNORE_CASE)
 
 internal fun isSharedAudioMessage(text: String): Boolean = text.startsWith("[onechat:jam]")
 
-internal fun sharedLinks(text: String): List<String> = if (isSharedAudioMessage(text)) emptyList() else linkPattern.findAll(text)
-    .map { it.value.trimEnd('.', ',', ')', ']', '!', ';') }
-    .filter {
-        val uri = Uri.parse(it)
-        uri.scheme?.lowercase() in setOf("http", "https") && !uri.host.isNullOrBlank() && uri.userInfo == null
+internal fun sharedLinks(text: String): List<String> =
+    sharedLinkRanges(text).map { text.substring(it) }.distinct().toList()
+
+internal fun sharedLinkRanges(text: String): Sequence<IntRange> {
+    if (isSharedAudioMessage(text)) return emptySequence()
+    return linkPattern.findAll(text).mapNotNull { match ->
+        val url = match.value.trimEnd('.', ',', ')', ']', '!', ';')
+        val uri = Uri.parse(url)
+        if (uri.scheme?.lowercase() in setOf("http", "https") && !uri.host.isNullOrBlank() && uri.userInfo == null) {
+            match.range.first until match.range.first + url.length
+        } else null
     }
-    .distinct().toList()
+}
 
 internal fun isMapLink(url: String): Boolean {
     val uri = Uri.parse(url)
