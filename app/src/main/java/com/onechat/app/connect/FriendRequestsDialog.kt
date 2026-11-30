@@ -54,9 +54,13 @@ internal fun FriendRequestsDialog(model: AuthViewModel, onDismiss: () -> Unit) {
                     }
                 }
                 if (directory == FriendDirectory.Search) {
+                    val username = query.trim()
                     OutlinedTextField(
                         value = query,
-                        onValueChange = { query = it },
+                        onValueChange = {
+                            query = it
+                            model.clearFriendSearch()
+                        },
                         label = { Text("Username") },
                         singleLine = true,
                         enabled = !model.busy,
@@ -64,14 +68,14 @@ internal fun FriendRequestsDialog(model: AuthViewModel, onDismiss: () -> Unit) {
                         colors = onechatFieldColors(),
                     )
                     Button(
-                        onClick = { model.searchFriends(query.trim()) },
-                        enabled = !model.busy && query.trim().length in 2..40,
+                        onClick = { model.searchFriends(username) },
+                        enabled = !model.busy && username.codePointCount(0, username.length) in 2..40,
                     ) { Text("Search") }
                 }
                 if (model.busy) Text("Loading…")
                 model.notice?.let { OnechatNotice(it) }
                 if (!model.busy && model.directoryLoaded && model.directoryPeople.isEmpty()) {
-                    Text(if (directory == FriendDirectory.Search) "No matching users" else "No requests")
+                    Text(if (directory == FriendDirectory.Search) "No matching users available to add" else "No requests")
                 }
                 LazyColumn(Modifier.heightIn(max = 240.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(model.directoryPeople, key = { it.id }) { person ->
