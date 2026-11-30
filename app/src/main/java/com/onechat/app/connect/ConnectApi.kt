@@ -90,8 +90,13 @@ internal class ConnectApi(private val session: AuthSession) {
     }
 
     fun searchFriends(username: String) = decode {
-        JSONObject(session.get("/api/users", mapOf("username" to username))).getJSONArray("users")
+        val matches = JSONObject(session.get("/api/users", mapOf("username" to username))).getJSONArray("users")
             .objects { Conversation(it.getString("id"), it.getString("username"), channel = false) }
+        if (matches.isEmpty()) return@decode matches
+
+        val unavailable = (friends() + friendRequests(outgoing = false) + friendRequests(outgoing = true))
+            .mapTo(hashSetOf()) { it.id }
+        matches.filterNot { it.id in unavailable }
     }
 
     fun friendRequests(outgoing: Boolean) = decode {
@@ -142,7 +147,8 @@ internal class ConnectApi(private val session: AuthSession) {
 
     fun respondToFriendRequest(person: Conversation, accept: Boolean) {
         val path = "/api/friend-requests/${person.id}"
-        if (accept) session.mutate("$path/accept", "PUT") else session.mutate("$path/", "DELETE")
+        if (accept) session.put("$path/accept", JSONObject().put("userId", person.id))
+        else session.mutate("$path/", "DELETE")
     }
 
     fun createChannel(name: String) = decode {

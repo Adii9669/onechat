@@ -1233,7 +1233,15 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    fun clearFriendSearch() {
+        directoryPeople = emptyList()
+        directoryLoaded = false
+        clearNotice()
+    }
+
     fun searchFriends(username: String) {
+        if (busy) return
+        clearFriendSearch()
         runRequest({ connect.searchFriends(username) }) { results ->
             directoryPeople = results
             directoryLoaded = true
@@ -1257,7 +1265,10 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     fun respondToFriendRequest(person: Conversation, accept: Boolean) {
         runRequest({ connect.respondToFriendRequest(person, accept) }) {
             directoryPeople = directoryPeople.filterNot { it.id == person.id }
-            if (accept) conversations = (listOf(person) + conversations).distinctBy { item -> item.key }
+            if (accept && (tab == ConnectTab.Chats || tab == ConnectTab.Friends)) {
+                conversations = (listOf(person) + conversations).distinctBy { it.key }
+            }
+            notice = if (accept) "Request from ${person.name} accepted." else "Request from ${person.name} declined."
         }
     }
 
