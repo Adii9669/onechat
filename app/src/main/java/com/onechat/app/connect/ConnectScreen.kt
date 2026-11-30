@@ -183,7 +183,11 @@ internal fun ConnectScreen(model: AuthViewModel, account: String) {
         }
         HorizontalDivider()
         if (model.offline) OnechatNotice(
-            "Offline · showing saved conversations",
+            if (conversation == null && model.tab == ConnectTab.Chats && model.conversations.isEmpty()) {
+                "Offline · no saved conversations"
+            } else {
+                "Offline · showing saved conversations"
+            },
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
         val percent = model.uploadPercent
@@ -403,9 +407,19 @@ private fun OnechatNavigation(selected: ConnectTab, enabled: Boolean, onSelect: 
 
 @Composable
 private fun HomeList(model: AuthViewModel, modifier: Modifier, onRemoveFriend: (Conversation) -> Unit) {
+    val listState = rememberLazyListState()
     if (model.conversations.isEmpty() && model.busy) {
         Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Text("Loading conversations…", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
+        return
+    }
+    if (model.conversations.isEmpty() && model.tab == ConnectTab.Chats && (model.offline || model.notice != null)) {
+        Box(modifier.fillMaxWidth().padding(22.dp), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Chats couldn’t load", style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = model::refreshHome) { Text("Retry") }
+            }
         }
         return
     }
@@ -448,6 +462,7 @@ private fun HomeList(model: AuthViewModel, modifier: Modifier, onRemoveFriend: (
     }
     LazyColumn(
         modifier.fillMaxWidth().background(OcBgSidebar),
+        state = listState,
     ) {
         items(model.conversations, key = { it.key }) { conversation ->
             Surface(color = OcBgSidebar) {

@@ -44,18 +44,24 @@ jobs:
           fi
       - name: Build debug APK
         env:
-          PREVIEW_KEYSTORE_BASE64: ${{ secrets.ONECHAT_PREVIEW_KEYSTORE_BASE64 }}
+          ONECHAT_PREVIEW_KEYSTORE_BASE64: ${{ secrets.ONECHAT_PREVIEW_KEYSTORE_BASE64 }}
           ONECHAT_PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.ONECHAT_PREVIEW_KEYSTORE_PASSWORD }}
         run: |
-          if [[ -z "$PREVIEW_KEYSTORE_BASE64" || -z "$ONECHAT_PREVIEW_KEYSTORE_PASSWORD" ]]; then
-            echo "::error::Configure the Onechat preview signing secrets before publishing an APK."
+          missing_secrets=()
+          for secret in ONECHAT_PREVIEW_KEYSTORE_BASE64 ONECHAT_PREVIEW_KEYSTORE_PASSWORD; do
+            if [[ -z "${!secret}" ]]; then
+              missing_secrets+=("$secret")
+            fi
+          done
+          if (( ${#missing_secrets[@]} )); then
+            echo "::error::Missing repository Actions secrets: ${missing_secrets[*]}. Configure them in Settings > Secrets and variables > Actions."
             exit 1
           fi
           export ONECHAT_PREVIEW_KEYSTORE="$RUNNER_TEMP/onechat-preview.p12"
           umask 077
           trap 'rm -f "$ONECHAT_PREVIEW_KEYSTORE"' EXIT
-          printf '%s' "$PREVIEW_KEYSTORE_BASE64" | base64 --decode > "$ONECHAT_PREVIEW_KEYSTORE"
-          unset PREVIEW_KEYSTORE_BASE64
+          printf '%s' "$ONECHAT_PREVIEW_KEYSTORE_BASE64" | base64 --decode > "$ONECHAT_PREVIEW_KEYSTORE"
+          unset ONECHAT_PREVIEW_KEYSTORE_BASE64
           ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx4g --max-workers=2 \
             testDebugUnitTest assembleDebug \
             -PonechatDebugApiBaseUrl=https://milocore.onrender.com \

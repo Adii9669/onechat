@@ -2,6 +2,7 @@ package com.onechat.app.connect
 
 import com.onechat.app.auth.AuthFailure
 import com.onechat.app.auth.AuthSession
+import java.io.IOException
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -43,10 +44,12 @@ internal data class ChatPage(val messages: List<ChatMessage>, val olderCursor: S
 internal data class ChannelMember(val id: String, val name: String, val role: String)
 internal data class ChannelDetails(val members: List<ChannelMember>, val eligibleFriends: List<Conversation>)
 
+internal data class ConversationList(val items: List<Conversation>, val unavailable: String? = null)
+
 internal class ConnectApi(private val session: AuthSession) {
-    fun summaries(): List<Conversation> = try {
+    fun summaries(): ConversationList = try {
         decode {
-            JSONArray(session.get("/api/conversations")).objects {
+            ConversationList(JSONArray(session.get("/api/conversations")).objects {
                 Conversation(
                     id = it.getString("id"),
                     name = it.getString("name"),
@@ -55,11 +58,30 @@ internal class ConnectApi(private val session: AuthSession) {
                     lastMessageAt = it.optString("lastMessageAt").takeUnless { value -> value.isBlank() || it.isNull("lastMessageAt") },
                     unread = if (it.isNull("unread")) null else it.getInt("unread"),
                 )
-            }
+            })
         }
     } catch (error: AuthFailure) {
         if (error.status != 404 && error.status != 503) throw error
-        friends() + channels()
+        basicConversations()
+    }
+
+    private fun basicConversations(): ConversationList {
+        val friends = try {
+            friends()
+        } catch (failure: IOException) {
+            val channels = try {
+                channels()
+            } catch (channelFailure: IOException) {
+                if ((failure as? AuthFailure)?.status == 401) throw failure
+                throw channelFailure
+            }
+            return ConversationList(channels, "Direct messages are unavailable. Refresh to retry.")
+        }
+        return try {
+            ConversationList(friends + channels())
+        } catch (_: IOException) {
+            ConversationList(friends, "Channels are unavailable. Refresh to retry.")
+        }
     }
 
     fun channels() = decode {
