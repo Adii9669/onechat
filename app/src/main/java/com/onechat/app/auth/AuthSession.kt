@@ -31,12 +31,13 @@ internal class AuthSession private constructor(context: Context) {
         .cookieJar(cookies)
         .followRedirects(false)
         .retryOnConnectionFailure(false)
+        .readTimeout(40, TimeUnit.SECONDS)
         .callTimeout(45, TimeUnit.SECONDS)
         .build()
     private val transfers = client.newBuilder()
         .callTimeout(3, TimeUnit.MINUTES)
         .build()
-    private val signInClient = client.newBuilder()
+    private val authClient = client.newBuilder()
         .readTimeout(90, TimeUnit.SECONDS)
         .callTimeout(100, TimeUnit.SECONDS)
         .build()
@@ -52,7 +53,7 @@ internal class AuthSession private constructor(context: Context) {
     fun restore(): Account? {
         if (!hasStoredSession()) return null
         return try {
-            account(authorized("/api/me"))
+            account(authorized("/api/me", http = authClient))
         } catch (error: AuthFailure) {
             if (error.status != 401) throw error
             cookies.clear()
@@ -66,7 +67,7 @@ internal class AuthSession private constructor(context: Context) {
         val response = request(
             "/auth/login",
             JSONObject().put("username", username).put("password", password),
-            signInClient,
+            authClient,
         )
         requireSuccess(response)
         return restore() ?: throw AuthFailure("The server did not establish a session.")
@@ -155,7 +156,8 @@ internal class AuthSession private constructor(context: Context) {
         body: JSONObject? = null,
         query: Map<String, String> = emptyMap(),
         method: String = if (body == null) "GET" else "POST",
-    ): Reply = authorizedResponse(buildRequest(path, body, query, method), client).use {
+        http: OkHttpClient = client,
+    ): Reply = authorizedResponse(buildRequest(path, body, query, method), http).use {
         it.toReply().also(::requireSuccess)
     }
 
@@ -168,7 +170,7 @@ internal class AuthSession private constructor(context: Context) {
         if (cookies.loadForRequest(checkNotNull(origin.resolve("/auth/refresh"))).none { it.name == "refresh_token" }) {
             throw AuthFailure("Please sign in again.", 401)
         }
-        requireSuccess(request("/auth/refresh", JSONObject()))
+        requireSuccess(request("/auth/refresh", JSONObject(), authClient))
         return http.newCall(outgoing).execute()
     }
 

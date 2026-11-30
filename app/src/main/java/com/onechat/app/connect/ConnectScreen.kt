@@ -346,6 +346,11 @@ internal fun ConnectScreen(model: AuthViewModel, account: String) {
                             modifier = Modifier.semantics { contentDescription = "Notifications" },
                         )
                     }
+                    Text(
+                        "Version ${BuildConfig.VERSION_NAME}",
+                        modifier = Modifier.padding(top = 12.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
                 }
             },
             confirmButton = {

@@ -36,6 +36,8 @@ import com.onechat.app.storage.ConversationCache
 import com.onechat.app.push.PushRegistration
 import com.onechat.app.push.PushTarget
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.UnknownHostException
 import java.time.Instant
 import org.json.JSONObject
 import java.security.GeneralSecurityException
@@ -199,7 +201,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
         push.localOwner()?.let { push.clearLocal(it) }
         clearOfflineIdentity()
         session.signIn(username.trim(), password).also { runCatching { cache.remember(it) } }
-    }, onConnectionError = "Could not connect to the Onechat server. Check your connection and try again.") {
+    }) {
         authPassword = ""
         account = it
         offline = false
@@ -1261,7 +1263,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     private fun <T> runRequest(
         request: suspend () -> T,
         networkRead: Boolean = false,
-        onConnectionError: String = "Could not reach Onechat or save the session. Try again.",
+        onConnectionError: String? = null,
         onSuccess: (T) -> Unit,
     ) {
         if (busy) return
@@ -1306,9 +1308,14 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
                     if (networkRead && (error.status ?: 0) >= 500) offline = true
                     notice = error.message
                 }
-            } catch (_: IOException) {
+            } catch (error: IOException) {
                 if (networkRead) offline = true
-                notice = onConnectionError
+                notice = onConnectionError ?: when (error) {
+                    is UnknownHostException -> "Could not find the Onechat server. Check your internet connection."
+                    is InterruptedIOException -> "The Onechat server took too long to respond. Try again."
+                    is javax.net.ssl.SSLException -> "Could not establish a secure connection to Onechat."
+                    else -> "Could not connect to Onechat. Check your connection and try again."
+                }
             } catch (_: GeneralSecurityException) {
                 notice = "Secure session storage is unavailable. Try again."
             } catch (_: SecurityException) {

@@ -76,11 +76,26 @@ jobs:
         run: |
           badging="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging Onechat-Preview.apk)"
           version_name="$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<< "$badging")"
-          test -n "$version_name"
+          version_code="$(sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" <<< "$badging")"
+          signatures="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs Onechat-Preview.apk)"
+          fingerprint="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$signatures")"
+          [[ "$version_name" == *"-preview.$GITHUB_RUN_NUMBER" ]]
+          [[ "$version_code" =~ ^[0-9]+$ && "$fingerprint" =~ ^[[:xdigit:]]{64}$ ]]
 
           release_flags=(--prerelease --latest=false)
           if [[ "$PUBLISH_LATEST" == "true" ]]; then
             release_flags=(--latest)
+          fi
+
+          previous="$(gh release view --json body --jq .body 2>/dev/null || true)"
+          previous_fingerprint="$(sed -n 's/^Signing certificate SHA-256: //p' <<< "$previous")"
+          previous_code="$(sed -n 's/^Android version code: \([0-9]*\)$/\1/p' <<< "$previous")"
+          if [[ -n "$previous_fingerprint" && "$fingerprint" != "$previous_fingerprint" ]]; then
+            echo "::error::This APK uses a different signing key from the latest published preview."
+            exit 1
+          fi
+          if [[ -n "$previous_code" && "$version_code" -le "$previous_code" && "$PUBLISH_LATEST" == "true" ]]; then
+            release_flags=(--latest=false)
           fi
 
           tag="android-${version_name}"
@@ -92,5 +107,5 @@ jobs:
           gh release create "$tag" Onechat-Preview.apk \
             --target "$GITHUB_SHA" \
             --title "Onechat Android $version_name preview (build $GITHUB_RUN_NUMBER)" \
-            --notes "Debug preview APK connected to the live Onechat API. Installs as com.onechat.app.debug alongside Onechat." \
+            --notes "$(printf 'Debug preview APK connected to the live Onechat API.\n\nAndroid version code: %s\nSigning certificate SHA-256: %s\n' "$version_code" "$fingerprint")" \
             "${release_flags[@]}"

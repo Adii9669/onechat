@@ -16,7 +16,7 @@ Follow Onechat from source code to an installed app, then from sign-in to the Ch
 
 **Why.** The original GitHub previews could be signed by a temporary debug key on each runner. Android rejected an update when the next APK used a different key. A reusable preview key lets Android install newer previews over the existing app, keeping its local session and cache.
 
-**How.** Onechat uses a private `onechat-preview.p12` file with the alias `onechat-preview`. GitHub Actions reads two repository secrets. `ONECHAT_PREVIEW_KEYSTORE_BASE64` carries the encoded keystore file, and `ONECHAT_PREVIEW_KEYSTORE_PASSWORD` unlocks it. Base64 makes a binary file safe to pass as text. The signing key remains private because the file and password are stored in Actions secrets and the runner removes its temporary copy. A preview already installed with a different signing key may need a one-time reinstall. [One-time setup in the README](README.md#install-a-github-preview-on-a-phone)
+**How.** Onechat uses a private `onechat-preview.p12` file with the alias `onechat-preview`. GitHub Actions reads two repository secrets. `ONECHAT_PREVIEW_KEYSTORE_BASE64` carries the encoded keystore file, and `ONECHAT_PREVIEW_KEYSTORE_PASSWORD` unlocks it. Base64 makes a binary file safe to pass as text. The signing key remains private because the file and password are stored in Actions secrets and the runner removes its temporary copy. A preview already installed with a different signing key may need a one-time reinstall. [One-time signing setup](DEVELOPMENT.md#install-a-github-preview-on-a-phone)
 
 ## GitHub Actions and release versions
 
@@ -40,7 +40,7 @@ Follow Onechat from source code to an installed app, then from sign-in to the Ch
 
 **Why.** Both clients can use the same account and see the same conversations because they talk to the same backend.
 
-**How.** The GitHub preview uses `https://milocore.onrender.com` for HTTP and `wss://milocore.onrender.com` for live events. The local emulator build can use `10.0.2.2:8000` to reach an API on the emulator host. A physical phone can use the GitHub preview and the live API directly. The API's `/health` response tells you the server is reachable. For a Chats problem, check the authenticated conversation endpoint as well. [App build configuration](app/build.gradle.kts) · [Development setup](README.md)
+**How.** The GitHub preview uses `https://milocore.onrender.com` for HTTP and `wss://milocore.onrender.com` for live events. The local emulator build can use `10.0.2.2:8000` to reach an API on the emulator host. A physical phone can use the GitHub preview and the live API directly. The API's `/health` response tells you the server is reachable. For a Chats problem, check the authenticated conversation endpoint as well. [App build configuration](app/build.gradle.kts) · [Development setup](DEVELOPMENT.md)
 
 ## Sign-in, cookies, and session expiry
 
@@ -64,7 +64,7 @@ Follow Onechat from source code to an installed app, then from sign-in to the Ch
 
 **Why.** Group invites need the Android UI, the Go routes, and a table to store pending and completed invitations. Enabling the feature after these pieces are ready avoids showing controls that lead to failing requests.
 
-**How.** The preview workflow includes a group-invites option. The Go service also needs `FEATURE_GROUP_INVITES=true` and the migration that creates `channel_invites`. Check deployment settings and migration results separately when a feature works locally and fails on the live server. [Group invite setup](README.md#test-group-invites)
+**How.** The preview workflow includes a group-invites option. The Go service also needs `FEATURE_GROUP_INVITES=true` and the migration that creates `channel_invites`. Check deployment settings and migration results separately when a feature works locally and fails on the live server. [Group invite setup](DEVELOPMENT.md#test-group-invites)
 
 ## Adding what you learn next
 
