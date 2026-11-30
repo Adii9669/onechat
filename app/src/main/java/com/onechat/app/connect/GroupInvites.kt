@@ -1,6 +1,9 @@
 package com.onechat.app.connect
 
+import com.onechat.app.ui.theme.onechatFieldColors
 import com.onechat.app.ui.theme.OnechatNotice
+import com.onechat.app.ui.theme.OnechatPanel
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -86,15 +89,17 @@ internal fun GroupInviteDialog(model: AuthViewModel) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (channel == null) {
                     model.account?.id?.let { id ->
-                        Text("Your user ID")
-                        Text(id)
-                        TextButton(onClick = { clipboard.setText(AnnotatedString(id)) }) { Text("Copy ID") }
+                        OnechatPanel {
+                            Text("Your user ID", style = MaterialTheme.typography.titleSmall)
+                            Text(id, style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { clipboard.setText(AnnotatedString(id)) }) { Text("Copy ID") }
+                        }
                     }
                 } else {
                     OutlinedTextField(publicId, {
                         publicId = it.take(36)
                         model.clearInviteTarget()
-                    }, label = { Text("Exact user ID") }, singleLine = true, enabled = !model.busy)
+                    }, label = { Text("Exact user ID") }, singleLine = true, enabled = !model.busy, colors = onechatFieldColors())
                     TextButton(onClick = { model.lookupInvite(publicId.trim()) }, enabled = validId && !model.busy) { Text("Find user") }
                     if (target != null) {
                         Text(target.name)
@@ -108,15 +113,17 @@ internal fun GroupInviteDialog(model: AuthViewModel) {
                 }
                 if (model.groupInvites.isEmpty() && !model.busy && model.notice == null) Text("No pending invites.")
                 model.groupInvites.forEach { invite ->
-                    Text(if (channel == null) invite.channelName else invite.inviteeName)
-                    if (channel == null) Text("Invited by ${invite.inviterName}")
-                    Text("Expires ${planTime(invite.expiresAt)}")
-                    Row {
-                        if (channel == null) {
-                            TextButton(onClick = { model.respondToInvite(invite, true) }, enabled = !model.busy) { Text("Accept") }
-                            TextButton(onClick = { model.respondToInvite(invite, false) }, enabled = !model.busy) { Text("Decline") }
-                        } else {
-                            TextButton(onClick = { model.cancelInvite(invite) }, enabled = !model.busy) { Text("Cancel invite") }
+                    OnechatPanel {
+                        Text(if (channel == null) invite.channelName else invite.inviteeName, style = MaterialTheme.typography.titleSmall)
+                        if (channel == null) Text("Invited by ${invite.inviterName}", style = MaterialTheme.typography.bodySmall)
+                        Text("Expires ${planTime(invite.expiresAt)}", style = MaterialTheme.typography.bodySmall)
+                        Row {
+                            if (channel == null) {
+                                TextButton(onClick = { model.respondToInvite(invite, true) }, enabled = !model.busy) { Text("Accept") }
+                                TextButton(onClick = { model.respondToInvite(invite, false) }, enabled = !model.busy) { Text("Decline") }
+                            } else {
+                                TextButton(onClick = { model.cancelInvite(invite) }, enabled = !model.busy) { Text("Cancel invite") }
+                            }
                         }
                     }
                 }

@@ -1,6 +1,8 @@
 package com.onechat.app.connect
 
+import com.onechat.app.ui.theme.onechatFieldColors
 import com.onechat.app.ui.theme.OnechatNotice
+import com.onechat.app.ui.theme.OnechatAvatar
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,7 +49,12 @@ internal fun ConversationDetails(model: AuthViewModel, chat: Conversation) {
     val messages = model.history?.messages.orEmpty()
     AlertDialog(
         onDismissRequest = model::closeConversationDetails,
-        title = { Text(chat.name) },
+        title = {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OnechatAvatar(chat.name, chat.channel)
+                Text(chat.name, style = MaterialTheme.typography.titleLarge)
+            }
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -157,7 +164,7 @@ private fun AboutConversation(model: AuthViewModel, chat: Conversation) {
         "rename" -> AlertDialog(
             onDismissRequest = { prompt = null },
             title = { Text("Rename channel") },
-            text = { OutlinedTextField(rename, { rename = it }, label = { Text("Name") }, singleLine = true) },
+            text = { OutlinedTextField(rename, { rename = it }, label = { Text("Name") }, singleLine = true, colors = onechatFieldColors()) },
             confirmButton = {
                 TextButton(enabled = rename.isNotBlank() && !model.busy, onClick = {
                     prompt = null
@@ -209,7 +216,9 @@ internal fun ConfirmRemoval(name: String, dismiss: () -> Unit, remove: () -> Uni
 
 private val linkPattern = Regex("https?://[^\\s<>\"]+", RegexOption.IGNORE_CASE)
 
-internal fun sharedLinks(text: String): List<String> = linkPattern.findAll(text)
+internal fun isSharedAudioMessage(text: String): Boolean = text.startsWith("[onechat:jam]")
+
+internal fun sharedLinks(text: String): List<String> = if (isSharedAudioMessage(text)) emptyList() else linkPattern.findAll(text)
     .map { it.value.trimEnd('.', ',', ')', ']', '!', ';') }
     .filter {
         val uri = Uri.parse(it)

@@ -309,7 +309,6 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun refreshHome() {
-        if (tab == ConnectTab.Jam) return
         if (tab == ConnectTab.Plans) {
             runRequest({ planApi.mine() }) { plans = it }
         } else {
@@ -324,7 +323,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
                     ConnectTab.Chats -> connect.summaries()
                     ConnectTab.Channels -> connect.channels()
                     ConnectTab.Friends -> connect.friends()
-                    ConnectTab.Plans, ConnectTab.Jam -> emptyList()
+                    ConnectTab.Plans -> emptyList()
                 }
                 runCatching { cache.saveConversations(identity, selection.name, fresh) }
                 fresh
@@ -452,19 +451,6 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
 
     private fun sendReceipt(type: String, id: String): Boolean =
         sendFrame?.invoke(JSONObject().put("type", type).put("messageId", id)) == true
-
-    fun shareJam(content: String) {
-        val selected = conversation ?: return
-        if (busy || chatAccessDenied || offline) return
-        stopTyping()
-        val epoch = accessEpoch
-        runRequest(
-            request = { connect.sendMessage(selected, content) },
-            onConnectionError = "Send outcome unknown. Refresh the conversation before retrying.",
-        ) { message ->
-            if (accessEpoch == epoch) applyLive(ChatEvent.Message(message))
-        }
-    }
 
     fun sendMessage() {
         attachmentDraft?.let {

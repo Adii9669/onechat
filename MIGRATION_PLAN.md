@@ -13,7 +13,7 @@ Updated 2026-11-28. This is the working plan and implementation log. Update the 
 | 4 · Realtime chat | Core chat, attachments, channel typing and DM receipts implemented | Verify live Android/web behavior, file storage, keyboard and long threads on devices. |
 | 5 · Plans and polls | Plan and poll UI implemented, including timeline RSVP counts | Verify cross-client flows on devices. |
 | 6 · Friends and details | Group invite API and Android inbox wired behind flags | Validate state transitions on development PostgreSQL and check web/Android invitations on devices. Verify realtime invite refresh and the pending badge on devices. |
-| 7 · Android UI | Non-Jam styling, navigation, state and recreation implemented | User device acceptance remains open, including layout and accessibility. |
+| 7 · Android UI | Visual redesign and non-Jam state/recreation implemented | Rebuild and review the current APK on pixel35 or phone. Device layout and accessibility acceptance remain open. |
 | 8 · Offline, push and release | Room cache, FCM registration and sends, and release minification implemented | Verify offline and account switching on devices, apply the device-table migration in development, supply authorized Firebase configuration and verify signed release. |
 | 9 · Jam | Deferred until the Android UI is complete. Media3 and the draft Jam UI are available as a starting point. | Finish Android playback, media controls and cross-client sharing after Phase 7 passes. |
 
@@ -64,6 +64,12 @@ Updated 2026-11-28. This is the working plan and implementation log. Update the 
 - Finished the non-Jam Compose styling pass. The shared Onechat theme now covers dialog and control surfaces, shape and contrast. Auth, chat, friend/invite, plan, details and place screens use the same accessible notice treatment. Navigation has selected-tab semantics and a 48 dp minimum height. The composer keeps Send visible with large text, shows the chosen attachment name and keeps attachment and place actions accessible in a scrollable row. Account settings expose notification opt-in as a switch.
 - Preserved sign-in input across rotation in the ViewModel, without saving passwords in Android saved state. Poll selections and place search survive recreation. Existing per-conversation drafts, saved scroll positions and calendar state remain in use.
 - Fixed the web invite contract at the normal WebSocket entry point. The web shell consumes `group_invites.changed`, refreshes invite and roster queries, and reconciles on reconnect. Processing continues after the bounded event buffer fills. The candidate-list and bulk-add web API helpers remain unused; the shipped web screen calls the existing single-member add route.
+
+- Redesigned the visible native UI after the earlier styling pass. Onechat now uses a navy/blue palette with a branded sign-in panel, contextual headers, icon-based navigation, avatar-led conversation cards, unread badges and a dedicated chat canvas with new bubbles. Plan, group invite, friend request, details, place results and account surfaces use the same styles. The Jam package source was left as-is.
+
+- Replaced the navy styling with a neutral charcoal palette. Text fields, cards, dialogs and chat bubbles use lighter charcoal surfaces, and labels use off-white or light gray. The logo and avatars use the neutral palette as well. Source checks cover all non-Jam text-field entry points and contrast for the main text, bubble and field colors.
+
+- Aligned the native look with the web app's source styles. The signed-in UI uses the web's Natural Dark and Iris colors, compact dividing-line rows with circular avatars, circular navigation indicators, and charcoal/incoming and Iris/outgoing message bubbles. The compact composer uses a plus menu, text entry and send action. Auth uses the web form's warm dark surfaces and amber accent while keeping Android registration dark.
 
 ### Build and device verification
 
@@ -161,24 +167,24 @@ Port the exact Onechat dark theme from `ONECHAT_CONTEXT.md` into `ui/theme/Color
 
 | Token Name | Hex | Usage |
 | :--- | :--- | :--- |
-| `OcBgApp` | `#09090B` | Root app shell / background |
-| `OcBgSidebar` | `#101012` | Navigation drawer / details sheet |
-| `OcBgChatCanvas` | `#28282C` | Chat timeline canvas (or `#09090B` shell) |
-| `OcBgElevated` | `#17171B` | Cards, modals, plan cards |
-| `OcBgInput` | `#18181C` | Text inputs, message composer |
-| `OcBgHover` | `#202026` | Pressed / selected list rows |
-| `OcBorder` | `#25252B` | Primary dividers & card strokes |
-| `OcBorderSubtle` | `#1C1C22` | Subtle hairline borders |
-| `OcBubbleOutgoing` | `#16161B` | Sent message bubble fill (with `1.dp` border `#383844`) |
-| `OcBubbleIncoming` | `#34343A` | Received message bubble fill |
+| `OcBgApp` | `#0A0A0D` | Root app shell / background |
+| `OcBgSidebar` | `#141418` | Navigation drawer / details sheet |
+| `OcBgChatCanvas` | `#292929` | Chat timeline canvas |
+| `OcBgElevated` | `#202024` | Cards, modals, plan cards |
+| `OcBgInput` | `#1C1C20` | Text inputs, message composer |
+| `OcBgHover` | `#1E1E24` | Pressed / selected list rows |
+| `OcBorder` | `#72727C` | Primary dividers & card strokes |
+| `OcBorderSubtle` | `#222228` | Subtle hairline borders |
+| `OcBubbleOutgoing` | `#6E53CC` | Sent message bubble fill (with `1.dp` border `#8069D2`) |
+| `OcBubbleIncoming` | `#1F1F1F` | Received message bubble fill |
 | `OcTextPrimary` | `#F4F4F5` | Main text |
 | `OcTextSecondary` | `#A1A1AA` | Subtitles, timestamps |
-| `OcTextMuted` | `#71717A` | Placeholders, disabled labels |
-| `OcAccent` | `#3B82F6` | Primary action / links |
-| `OcAccentHover` | `#60A5FA` | Secondary highlight |
+| `OcTextMuted` | `#A1A1AA` | Placeholders, disabled labels |
+| `OcAccent` | `#6E53CC` | Primary action / links |
+| `OcAccentHover` | `#A78BFA` | Secondary highlight |
 | `OcJamAccent` | `#6E53CC` | Onechat Jam primary Iris accent (`#A78BFA` light) |
 | `OcOnline` | `#22C55E` | Online status dot |
-| `OcDestructive` | `#EF4444` | Delete / error / leave actions |
+| `OcDestructive` | `#FCA5A5` | Delete / error / leave actions |
 
 **Message Bubble Geometry:**
 - Outgoing: `RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomEnd = 2.dp, bottomStart = 8.dp)`, padding `horizontal = 12.dp, vertical = 8.dp`.
@@ -394,7 +400,7 @@ Finish group invites and the non-Jam Android UI first. Run development data, off
 ### Phase 3 — Navigation and conversation list
 
 - [x] Build Chats, Channels, Friends and Plans navigation, open existing conversations, and create channels.
-- [x] Route the Jam tab to the draft Jam screen. Further implementation and playback acceptance are deferred to Phase 9.
+- [x] Hide Jam in the current UI. Restore its tab, mini-player and chat controls when Phase 9 resumes.
 - [x] Implement the batched conversation-summary contract for last-message previews, activity sorting and DM/channel unread counts.
 - [ ] Verify summary ordering, hidden messages and unread counts against a development PostgreSQL instance.
 - [ ] Verify loading, empty and error states, pull-to-refresh, tab restoration and deep-link routing with authentication and membership checks.
@@ -458,6 +464,8 @@ Finish group invites and the non-Jam Android UI first. Run development data, off
 - [ ] Verify a minified release build and signed upgrade over the distributed build or an equivalent test track. Verify current Play SDK requirements and release signing before distribution.
 
 ### Phase 9 — Android Jam after UI completion
+
+The current app hides Jam navigation, playback and sharing controls. Older audio shares remain readable as text. The Jam playback implementation stays available for this phase.
 
 - [ ] Resume after Phase 7 passes. Use the existing Media3 `MediaSessionService`, queue, mini-player and catalog code as the starting point. Finish audio focus, background playback, notification and headset controls, seekable media, live-stream controls and bounded recovery for Radio Browser and Audius.
 - [ ] Finish discover, favorites, recents and web-compatible Jam cards. Schedule other providers after confirming their playback and sharing contracts.

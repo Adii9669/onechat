@@ -1,6 +1,14 @@
 package com.onechat.app.auth
 
+import com.onechat.app.ui.theme.onechatFieldColors
 import com.onechat.app.ui.theme.OnechatNotice
+import com.onechat.app.ui.theme.OnechatMark
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +46,9 @@ internal fun AuthScreen(model: AuthViewModel) {
     var username by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
     val password = model.authPassword
+    val amber = Color(0xFFE4A15A)
+    val backdrop = Color(0xFF0B0B0B)
+    val field = Color(0xFF0F0F0F)
 
     LaunchedEffect(model.registered) {
         if (model.registered) {
@@ -47,78 +58,90 @@ internal fun AuthScreen(model: AuthViewModel) {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding()
+        modifier = Modifier.fillMaxSize().background(backdrop).safeDrawingPadding().imePadding()
             .verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Column(
-            modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+        Surface(
+            modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = Color(0xFF121212),
+            contentColor = Color(0xFFF2EBDD),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
-            Text("Onechat", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
-            if (!model.restoring) Text(
-                if (signup) "Create account" else "Sign in",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.semantics { heading() },
-            )
-            when {
-                model.restoring -> {
-                    if (!model.busy) Button(onClick = model::restore) { Text("Retry session check") }
+            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OnechatMark(48.dp, fill = amber, ink = backdrop)
+                    Text("Onechat", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
                 }
-                else -> {
-                    OutlinedTextField(
-                        value = username,
-                        onValueChange = { username = it },
-                        label = { Text(if (signup) "Username" else "Username or email") },
-                        singleLine = true,
-                        enabled = !model.busy,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (signup) {
+                if (!model.restoring) Text(
+                    if (signup) "Create account" else "Welcome back",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.semantics { heading() },
+                )
+                when {
+                    model.restoring -> {
+                        if (!model.busy) Button(onClick = model::restore) { Text("Retry session check") }
+                    }
+                    else -> {
                         OutlinedTextField(
-                            value = email,
-                            onValueChange = { email = it },
-                            label = { Text("Email") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                            value = username,
+                            onValueChange = { username = it },
+                            label = { Text(if (signup) "Username" else "Username or email") },
                             singleLine = true,
                             enabled = !model.busy,
                             modifier = Modifier.fillMaxWidth(),
+                            colors = onechatFieldColors(container = field, focus = amber),
                         )
+                        if (signup) {
+                            OutlinedTextField(
+                                value = email,
+                                onValueChange = { email = it },
+                                label = { Text("Email") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                singleLine = true,
+                                enabled = !model.busy,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = onechatFieldColors(container = field, focus = amber),
+                            )
+                        }
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = model::updateAuthPassword,
+                            label = { Text("Password") },
+                            supportingText = if (signup) ({ Text("At least 8 characters") }) else null,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            singleLine = true,
+                            enabled = !model.busy,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = onechatFieldColors(container = field, focus = amber),
+                        )
+                        Button(
+                            enabled = !model.busy && username.isNotBlank() &&
+                                if (signup) email.isNotBlank() && password.length >= 8 else password.isNotEmpty(),
+                            onClick = {
+                                if (signup) model.signUp(username, email, password) else model.signIn(username, password)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = amber, contentColor = backdrop),
+                        ) { Text(if (signup) "Create account" else "Sign in") }
+                        TextButton(
+                            enabled = !model.busy,
+                            onClick = {
+                                signup = !signup
+                                model.updateAuthPassword("")
+                                model.clearNotice()
+                            },
+                        ) { Text(if (signup) "Back to sign in" else "Create an account") }
                     }
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = model::updateAuthPassword,
-                        label = { Text("Password") },
-                        supportingText = if (signup) ({ Text("At least 8 characters") }) else null,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        singleLine = true,
-                        enabled = !model.busy,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Button(
-                        enabled = !model.busy && username.isNotBlank() &&
-                            if (signup) email.isNotBlank() && password.length >= 8 else password.isNotEmpty(),
-                        onClick = {
-                            if (signup) model.signUp(username, email, password) else model.signIn(username, password)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text(if (signup) "Create account" else "Sign in") }
-                    TextButton(
-                        enabled = !model.busy,
-                        onClick = {
-                            signup = !signup
-                            model.updateAuthPassword("")
-                            model.clearNotice()
-                        },
-                    ) { Text(if (signup) "Back to sign in" else "Create an account") }
                 }
-            }
-            if (model.busy) CircularProgressIndicator()
-            model.notice?.let {
-                OnechatNotice(it)
+                if (model.busy) CircularProgressIndicator()
+                model.notice?.let {
+                    OnechatNotice(it)
+                }
             }
         }
     }

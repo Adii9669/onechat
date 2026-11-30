@@ -1,6 +1,12 @@
 package com.onechat.app.plans
 
+import com.onechat.app.ui.theme.onechatFieldColors
 import com.onechat.app.ui.theme.OnechatNotice
+import com.onechat.app.ui.theme.OnechatPanel
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -130,13 +136,21 @@ internal fun PlansCalendar(plans: List<Plan>, enabled: Boolean, onOpen: (String)
 @Composable
 internal fun PlanCard(plan: Plan, enabled: Boolean, counts: PlanCounts? = null, onOpen: () -> Unit) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable(enabled = enabled, onClick = onOpen),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(plan.title, style = MaterialTheme.typography.titleMedium)
-            Text("${planTime(plan.startAt)} · ${planStatus(plan.status)}", style = MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Outlined.DateRange, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text(plan.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            }
+            Text(planTime(plan.startAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = MaterialTheme.shapes.small) {
+                Text(planStatus(plan.status), Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+            }
             plan.location?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             counts?.let {
                 Text("${it.going} going · ${it.maybe} maybe · ${it.declined} can't make it", style = MaterialTheme.typography.bodySmall)
@@ -182,10 +196,13 @@ private fun PlanDetailDialog(model: AuthViewModel, detail: PlanDetail) {
         title = { Text(plan.title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${planStatus(plan.status)} · ${planTime(plan.startAt)}")
-                plan.endAt?.let { Text("Ends ${planTime(it)}") }
-                plan.location?.let { Text(it) }
-                plan.description?.let { Text(it) }
+                OnechatPanel {
+                    Text(planStatus(plan.status), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                    Text(planTime(plan.startAt), style = MaterialTheme.typography.titleSmall)
+                    plan.endAt?.let { Text("Ends ${planTime(it)}") }
+                    plan.location?.let { Text(it) }
+                    plan.description?.let { Text(it) }
+                }
                 Text("Participants", style = MaterialTheme.typography.titleSmall)
                 val participation = detail.participation
                 Text("${participation.inCount} going · ${participation.maybeCount} maybe · ${participation.cantMakeItCount} can't make it · ${participation.pendingCount} pending")
@@ -272,8 +289,8 @@ private fun PlanPollEditor(model: AuthViewModel, close: () -> Unit) {
         title = { Text("Create poll") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(question, { question = it }, label = { Text("Question") }, enabled = !model.busy)
-                OutlinedTextField(lines, { lines = it }, label = { Text("Options, one per line") }, enabled = !model.busy)
+                OutlinedTextField(question, { question = it }, label = { Text("Question") }, enabled = !model.busy, colors = onechatFieldColors())
+                OutlinedTextField(lines, { lines = it }, label = { Text("Options, one per line") }, enabled = !model.busy, colors = onechatFieldColors())
                 model.notice?.let { OnechatNotice(it) }
             }
         },
