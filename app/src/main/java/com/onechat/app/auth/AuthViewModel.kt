@@ -131,7 +131,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
         private set
     var chatAccessDenied by mutableStateOf(false)
         private set
-    private var foreground = false
+    private var isInForeground by mutableStateOf(false)
     private var socketJob: Job? = null
     private var sendFrame: ((JSONObject) -> Boolean)? = null
     private var lastTyping = 0L
@@ -142,6 +142,10 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     private val knownReceipts = linkedMapOf<String, MessageReceipt>()
     private val sentReads = linkedSetOf<String>()
     private var readJob: Job? = null
+    private var dmReadJob: Job? = null
+    private var pendingDmRead: Pair<String, String>? = null
+
+    val canReportReads: Boolean get() = isInForeground && !offline
     private var chatRevision = 0
     private var accessEpoch = 0
     private val eventTail = ArrayDeque<Pair<Int, ChatEvent>>()
@@ -347,7 +351,9 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     private fun refreshChatSummaries(identity: Account, list: ConversationList) {
         chatSummaryRefresh?.cancel()
         if (list.items.isEmpty()) return
+        val pendingRead = dmReadJob
         chatSummaryRefresh = viewModelScope.launch {
+            pendingRead?.join()
             val enriched = try {
                 withContext(Dispatchers.IO) { enrichChats(list.items, connect.summaries()) }
             } catch (_: IOException) {
@@ -450,8 +456,9 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     fun reportVisible(ids: List<String>) {
         readJob?.cancel()
         val selected = conversation ?: return
-        if (offline || connectionStatus != "Live") return
+        if (!canReportReads) return
         if (selected.channel) {
+            if (connectionStatus != "Live") return
             val newest = ids.firstOrNull() ?: return
             if (newest in sentReads) return
             readJob = viewModelScope.launch {
@@ -463,13 +470,28 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
             }
             return
         }
-        readJob = viewModelScope.launch {
-            for (id in ids) {
-                if (id in sentReads) continue
-                if (sendReceipt("read", id)) {
-                    rememberRead(id)
-                    delay(125)
+        val newest = ids.firstOrNull() ?: return
+        val marker = selected.key to newest
+        if (newest in sentReads || pendingDmRead == marker) return
+        dmReadJob?.cancel()
+        pendingDmRead = marker
+        // Keep a visible DM's read request alive when the user returns to Chats.
+        dmReadJob = viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { connect.markDmRead(selected, newest) }
+                if (conversation?.key == selected.key) rememberRead(newest)
+            } catch (error: IOException) {
+                if ((error as? AuthFailure)?.status == 404 &&
+                    conversation?.key == selected.key && connectionStatus == "Live") {
+                    for (id in ids) {
+                        if (id !in sentReads && sendReceipt("read", id)) {
+                            rememberRead(id)
+                            delay(125)
+                        }
+                    }
                 }
+            } finally {
+                if (pendingDmRead == marker) pendingDmRead = null
             }
         }
     }
@@ -613,7 +635,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun setForeground(active: Boolean) {
-        foreground = active
+        isInForeground = active
         if (active) {
             startLive()
             if (account != null && !busy) restorePushPreference()
@@ -628,7 +650,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     private fun startLive() {
         val selected = conversation ?: return
         val user = account ?: return
-        if (!foreground || chatAccessDenied || socketJob?.isActive == true) return
+        if (!isInForeground || chatAccessDenied || socketJob?.isActive == true) return
         socketJob = viewModelScope.launch {
             var backoff = 1_000L
             while (true) {
@@ -870,7 +892,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
 
     private fun updateCalendarSubscription() {
         val user = account
-        if (!foreground || (tab != ConnectTab.Plans && !BuildConfig.GROUP_INVITES_ENABLED) || conversation != null || user == null) {
+        if (!isInForeground || (tab != ConnectTab.Plans && !BuildConfig.GROUP_INVITES_ENABLED) || conversation != null || user == null) {
             calendarSocket?.cancel()
             calendarSocket = null
             return
@@ -953,7 +975,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
             delay(250)
             while (busy) delay(100)
             val revision = planRevision
-            fun active() = foreground && account != null && conversation?.key == chat?.key &&
+            fun active() = isInForeground && account != null && conversation?.key == chat?.key &&
                 (chat != null && !chatAccessDenied || chat == null && tab == ConnectTab.Plans)
             if (!active()) return@launch
             try {
@@ -1073,7 +1095,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
             val channel = inviteChannel.takeIf { invitesOpen }
             try {
                 val inbox = withContext(Dispatchers.IO) { inviteApi.list(null) }
-                if (account?.id != identity.id || !foreground) return@launch
+                if (account?.id != identity.id || !isInForeground) return@launch
                 updateInviteBadge(inbox)
                 val currentTab = tab
                 if (changedChannel != null && conversation == null && currentTab in setOf(ConnectTab.Chats, ConnectTab.Channels)) {
@@ -1114,7 +1136,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
         }.minOrNull() ?: return
         inviteExpiry = viewModelScope.launch {
             delay((deadline - System.currentTimeMillis()).coerceAtLeast(1_000))
-            if (foreground) syncInvites()
+            if (isInForeground) syncInvites()
         }
     }
 
@@ -1241,6 +1263,8 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
 
     private fun resetHome() {
         chatSummaryRefresh?.cancel()
+        dmReadJob?.cancel()
+        pendingDmRead = null
         offline = false
         conversationDrafts.clear()
         pushEnabled = false

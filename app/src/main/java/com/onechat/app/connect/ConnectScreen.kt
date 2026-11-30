@@ -634,7 +634,9 @@ private fun ChatHistory(model: AuthViewModel, modifier: Modifier) {
     val listState = rememberLazyListState()
     LaunchedEffect(listState, model) {
         snapshotFlow {
-            if (model.connectionStatus != "Live" || model.offline || model.conversation == null) {
+            val status = model.connectionStatus
+            val selected = model.conversation
+            val ids = if (!model.canReportReads || selected == null || (selected.channel && status != "Live")) {
                 emptyList()
             } else {
                 val visible = listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }.toSet()
@@ -642,7 +644,8 @@ private fun ChatHistory(model: AuthViewModel, modifier: Modifier) {
                     !it.mine && it.receipt != MessageReceipt.Read && it.id in visible
                 }.map { it.id }
             }
-        }.collect { model.reportVisible(it) }
+            status to ids
+        }.collect { (_, ids) -> model.reportVisible(ids) }
     }
     val newest = timeline.firstOrNull()?.key
     LaunchedEffect(newest) {

@@ -171,6 +171,10 @@ internal class ConnectApi(private val session: AuthSession) {
         session.put("/api/chats/channel/${channel.id}/read", JSONObject().put("messageId", messageId))
     }
 
+    fun markDmRead(conversation: Conversation, messageId: String) {
+        session.put("/api/chats/dm/${conversation.id}/read", JSONObject().put("messageId", messageId))
+    }
+
     fun sendMessage(conversation: Conversation, text: String) = decode {
         val kind = if (conversation.channel) "channel" else "dm"
         val target = if (conversation.channel) "channelId" else "receiverId"
