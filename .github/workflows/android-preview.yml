@@ -43,13 +43,26 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "${packages[@]}"
           fi
       - name: Build debug APK
+        env:
+          PREVIEW_KEYSTORE_BASE64: ${{ secrets.ONECHAT_PREVIEW_KEYSTORE_BASE64 }}
+          ONECHAT_PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.ONECHAT_PREVIEW_KEYSTORE_PASSWORD }}
         run: |
+          if [[ -z "$PREVIEW_KEYSTORE_BASE64" || -z "$ONECHAT_PREVIEW_KEYSTORE_PASSWORD" ]]; then
+            echo "::error::Configure the Onechat preview signing secrets before publishing an APK."
+            exit 1
+          fi
+          export ONECHAT_PREVIEW_KEYSTORE="$RUNNER_TEMP/onechat-preview.p12"
+          umask 077
+          trap 'rm -f "$ONECHAT_PREVIEW_KEYSTORE"' EXIT
+          printf '%s' "$PREVIEW_KEYSTORE_BASE64" | base64 --decode > "$ONECHAT_PREVIEW_KEYSTORE"
+          unset PREVIEW_KEYSTORE_BASE64
           ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx4g --max-workers=2 \
             testDebugUnitTest assembleDebug \
             -PonechatDebugApiBaseUrl=https://milocore.onrender.com \
             -PonechatDebugWsBaseUrl=wss://milocore.onrender.com \
             -PonechatPreviewBuild="$GITHUB_RUN_NUMBER" \
             -PonechatGroupInvites="$GROUP_INVITES"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
           cp app/build/outputs/apk/debug/app-debug.apk Onechat-Preview.apk
       - name: Publish preview
         env:

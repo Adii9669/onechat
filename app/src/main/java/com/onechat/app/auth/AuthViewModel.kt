@@ -198,7 +198,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
         push.localOwner()?.let { push.clearLocal(it) }
         clearOfflineIdentity()
         session.signIn(username.trim(), password).also { runCatching { cache.remember(it) } }
-    }) {
+    }, onConnectionError = "Could not connect to the Onechat server. Check your connection and try again.") {
         authPassword = ""
         account = it
         offline = false
