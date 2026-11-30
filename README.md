@@ -28,7 +28,7 @@ Every update to `main` runs **Build Android preview** and publishes its APK as a
 
 GitHub builds use one reusable preview signing key so updates retain the local session and cache. Before the first signed preview, configure the repository Actions secrets `ONECHAT_PREVIEW_KEYSTORE_BASE64` (base64-encoded PKCS#12 keystore with alias `onechat-preview`) and `ONECHAT_PREVIEW_KEYSTORE_PASSWORD`. Keep a private backup and use the same key for every preview. If the installed preview was signed with a temporary runner key, switching to the reusable key requires a one-time reinstall, which clears local session and cache.
 
-To set up the signing key once, run the following from a trusted terminal with JDK 21 and an authenticated GitHub CLI. Enter the keystore password again when GitHub CLI prompts for the password secret.
+Use the existing preview keystore if one was already issued. Run the `keytool` command only for the first signing key. From a trusted terminal with JDK 21 and an authenticated GitHub CLI, upload the keystore and enter its password when prompted. Then rerun the failed workflow job.
 
 ```sh
 keytool -genkeypair -keystore "$HOME/onechat-preview.p12" -storetype PKCS12 \
