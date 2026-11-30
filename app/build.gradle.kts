@@ -24,6 +24,9 @@ fun buildConfigString(value: String) =
     "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"")
         .replace("\r", "\\r").replace("\n", "\\n") + "\""
 
+val previewKeystore = providers.environmentVariable("ONECHAT_PREVIEW_KEYSTORE").orNull
+val previewKeystorePassword = providers.environmentVariable("ONECHAT_PREVIEW_KEYSTORE_PASSWORD")
+
 android {
     namespace = "com.onechat.app"
     compileSdk = 36
@@ -41,12 +44,25 @@ android {
         buildConfigField("String", "WS_BASE_URL", buildConfigString(providers.gradleProperty("onechatWsBaseUrl").orElse("").get()))
     }
 
+    signingConfigs {
+        if (previewKeystore != null) {
+            create("preview") {
+                storeFile = file(previewKeystore)
+                storeType = "PKCS12"
+                storePassword = previewKeystorePassword.get()
+                keyAlias = "onechat-preview"
+                keyPassword = storePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
         debug {
+            if (previewKeystore != null) signingConfig = signingConfigs.getByName("preview")
             applicationIdSuffix = ".debug"
             buildConfigField("String", "API_BASE_URL", buildConfigString(providers.gradleProperty("onechatDebugApiBaseUrl").orElse("http://10.0.2.2:8000").get()))
             buildConfigField("String", "WS_BASE_URL", buildConfigString(providers.gradleProperty("onechatDebugWsBaseUrl").orElse("ws://10.0.2.2:8000").get()))

@@ -6,8 +6,10 @@ import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import android.util.Base64
 import java.io.File
+import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.ProviderException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -59,7 +61,14 @@ internal class SessionCookies(context: Context, private val origin: HttpUrl) : C
             if (cookie.expiresAt > System.currentTimeMillis()) cookies[cookie.name] = cookie
             else cookies.remove(cookie.name)
         }
-        persist()
+        try {
+            persist()
+        } catch (error: Exception) {
+            if (error !is IOException && error !is GeneralSecurityException && error !is ProviderException) throw error
+            cookies.clear()
+            file.delete()
+            throw AuthFailure("Android could not save your secure Onechat session. Try again.")
+        }
     }
 
     @Synchronized

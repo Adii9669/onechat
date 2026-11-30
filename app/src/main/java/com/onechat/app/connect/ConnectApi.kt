@@ -58,7 +58,7 @@ internal class ConnectApi(private val session: AuthSession) {
             }
         }
     } catch (error: AuthFailure) {
-        if (error.status != 404) throw error
+        if (error.status != 404 && error.status != 503) throw error
         friends() + channels()
     }
 

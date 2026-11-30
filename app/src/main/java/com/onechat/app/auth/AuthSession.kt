@@ -36,6 +36,10 @@ internal class AuthSession private constructor(context: Context) {
     private val transfers = client.newBuilder()
         .callTimeout(3, TimeUnit.MINUTES)
         .build()
+    private val signInClient = client.newBuilder()
+        .readTimeout(90, TimeUnit.SECONDS)
+        .callTimeout(100, TimeUnit.SECONDS)
+        .build()
     private val objectStorage = transfers.newBuilder()
         .cookieJar(okhttp3.CookieJar.NO_COOKIES)
         .build()
@@ -62,6 +66,7 @@ internal class AuthSession private constructor(context: Context) {
         val response = request(
             "/auth/login",
             JSONObject().put("username", username).put("password", password),
+            signInClient,
         )
         requireSuccess(response)
         return restore() ?: throw AuthFailure("The server did not establish a session.")
@@ -167,9 +172,9 @@ internal class AuthSession private constructor(context: Context) {
         return http.newCall(outgoing).execute()
     }
 
-    private fun request(path: String, body: JSONObject?): Reply {
+    private fun request(path: String, body: JSONObject?, http: OkHttpClient = client): Reply {
         val method = if (body == null) "GET" else "POST"
-        return client.newCall(buildRequest(path, body, emptyMap(), method)).execute().use { it.toReply() }
+        return http.newCall(buildRequest(path, body, emptyMap(), method)).execute().use { it.toReply() }
     }
 
     private fun buildRequest(path: String, body: JSONObject?, query: Map<String, String>, method: String): Request {

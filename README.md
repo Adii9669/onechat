@@ -26,7 +26,17 @@ Every update to `main` runs **Build Android preview** and publishes its APK as a
 
 [Download the latest Android preview](https://github.com/Adii9669/onechat/releases/latest/download/Onechat-Preview.apk). Run **Build Android preview** in GitHub Actions to publish a new APK. Leave **Show this APK under GitHub Latest release** on for the direct download link, or turn it off to publish a separate prerelease. The APK is a debug preview connected to the live Go API and installs as `com.onechat.app.debug`. Enable the group invites option only when the live API supports it.
 
-Each clean GitHub runner can generate a different debug signing key. If Android rejects an update because the signature changed, uninstall the previous preview and install the new APK. Uninstalling clears the preview's local session and cache.
+GitHub builds use one reusable preview signing key so updates retain the local session and cache. Before the first signed preview, configure the repository Actions secrets `ONECHAT_PREVIEW_KEYSTORE_BASE64` (base64-encoded PKCS#12 keystore with alias `onechat-preview`) and `ONECHAT_PREVIEW_KEYSTORE_PASSWORD`. Keep a private backup and use the same key for every preview. If the installed preview was signed with a temporary runner key, switching to the reusable key requires a one-time reinstall, which clears local session and cache.
+
+To set up the signing key once, run the following from a trusted terminal with JDK 21 and an authenticated GitHub CLI. Enter the keystore password again when GitHub CLI prompts for the password secret.
+
+```sh
+keytool -genkeypair -keystore "$HOME/onechat-preview.p12" -storetype PKCS12 \
+  -alias onechat-preview -keyalg RSA -keysize 2048 -validity 10000
+base64 -w0 "$HOME/onechat-preview.p12" |
+  gh secret set ONECHAT_PREVIEW_KEYSTORE_BASE64 --repo Adii9669/onechat
+gh secret set ONECHAT_PREVIEW_KEYSTORE_PASSWORD --repo Adii9669/onechat
+```
 
 ## Test auth on a phone
 
