@@ -21,6 +21,7 @@ import com.onechat.app.connect.chatEvents
 import com.onechat.app.connect.ConnectApi
 import com.onechat.app.connect.ConnectTab
 import com.onechat.app.connect.Conversation
+import com.onechat.app.connect.ConversationList
 import com.onechat.app.connect.FriendDirectory
 import com.onechat.app.connect.GroupInvite
 import com.onechat.app.connect.GroupInviteApi
@@ -300,7 +301,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun selectTab(selection: ConnectTab) {
-        if (busy) return
+        if (busy || selection == tab) return
         tab = selection
         conversations = emptyList()
         plans = emptyList()
@@ -321,13 +322,18 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
                 }
                 val fresh = when (selection) {
                     ConnectTab.Chats -> connect.summaries()
-                    ConnectTab.Channels -> connect.channels()
-                    ConnectTab.Friends -> connect.friends()
-                    ConnectTab.Plans -> emptyList()
+                    ConnectTab.Channels -> ConversationList(connect.channels())
+                    ConnectTab.Friends -> ConversationList(connect.friends())
+                    ConnectTab.Plans -> ConversationList(emptyList())
                 }
-                runCatching { cache.saveConversations(identity, selection.name, fresh) }
+                if (fresh.unavailable == null) {
+                    runCatching { cache.saveConversations(identity, selection.name, fresh.items) }
+                }
                 fresh
-            }, networkRead = true) { conversations = it }
+            }, networkRead = true) {
+                conversations = it.items
+                notice = it.unavailable
+            }
         }
     }
 
@@ -1049,7 +1055,11 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
                 if (changedChannel != null && conversation == null && currentTab in setOf(ConnectTab.Chats, ConnectTab.Channels)) {
                     val updatedConversations = withContext(Dispatchers.IO) {
                         try {
-                            if (currentTab == ConnectTab.Chats) connect.summaries() else connect.channels()
+                            if (currentTab == ConnectTab.Chats) {
+                                connect.summaries().takeIf { it.unavailable == null }?.items
+                            } else {
+                                connect.channels()
+                            }
                         } catch (_: IOException) {
                             null
                         }
