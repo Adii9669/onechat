@@ -3,6 +3,8 @@ package com.onechat.app.connect
 import com.onechat.app.ui.theme.onechatFieldColors
 import android.Manifest
 import android.os.Build
+import android.net.Uri
+import androidx.core.content.FileProvider
 import android.content.pm.PackageManager
 
 import androidx.activity.compose.BackHandler
@@ -44,8 +46,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.AlertDialog
@@ -71,11 +75,21 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -108,6 +122,7 @@ import com.onechat.app.ui.theme.OnechatNotice
 import com.onechat.app.ui.theme.OcBubbleIncoming
 import com.onechat.app.ui.theme.OcBubbleOutgoing
 import java.time.Instant
+import java.io.File
 import kotlinx.coroutines.flow.first
 
 @Composable
@@ -144,11 +159,9 @@ internal fun ConnectScreen(model: AuthViewModel, account: String) {
                 OnechatAvatar(conversation.name, conversation.channel, 36.dp)
             } else OnechatMark()
             Column(Modifier.weight(1f)) {
-                Text(
-                    if (conversation == null) "Onechat" else if (conversation.channel) "Channel" else "Direct message",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                if (conversation == null) {
+                    Text("Onechat", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                }
                 Text(
                     conversation?.name ?: model.tab.title,
                     style = MaterialTheme.typography.titleLarge,
@@ -156,6 +169,25 @@ internal fun ConnectScreen(model: AuthViewModel, account: String) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (conversation != null) {
+                    val (status, indicator) = when {
+                        model.offline || model.chatAccessDenied -> "Offline" to MaterialTheme.colorScheme.outline
+                        model.connectionStatus == "Live" -> "Active" to OcOnline
+                        else -> "Away" to Color(0xFFF59E0B)
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(6.dp).background(indicator, CircleShape))
+                        Text(
+                            status,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.semantics { contentDescription = "Chat status: $status" },
+                        )
+                    }
+                }
             }
             if (conversation != null) {
                 Box {
@@ -205,18 +237,6 @@ internal fun ConnectScreen(model: AuthViewModel, account: String) {
         }
 
         if (conversation != null) {
-            Row(
-                Modifier.fillMaxWidth().background(OcBgChatCanvas).padding(horizontal = 20.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(7.dp).background(
-                    if (model.connectionStatus == "Live") OcOnline else MaterialTheme.colorScheme.outline,
-                    RoundedCornerShape(50),
-                ))
-                Text(model.connectionStatus, style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
             Box(Modifier.weight(1f).background(OcBgChatCanvas)) {
                 screenState.SaveableStateProvider(conversation.key) {
                     ChatHistory(model, Modifier.fillMaxSize())
@@ -230,7 +250,9 @@ internal fun ConnectScreen(model: AuthViewModel, account: String) {
                 )
             }
             if (!model.chatAccessDenied) {
-                MessageComposer(model)
+                Box(Modifier.fillMaxWidth().background(OcBgChatCanvas)) {
+                    MessageComposer(model)
+                }
             }
         } else {
             if (model.tab == ConnectTab.Channels) {
@@ -515,19 +537,50 @@ private fun HomeList(model: AuthViewModel, modifier: Modifier, onRemoveFriend: (
 
 @Composable
 private fun MessageComposer(model: AuthViewModel) {
+    val context = LocalContext.current
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var cameraError by remember { mutableStateOf<String?>(null) }
+    var focusPoll by remember { mutableStateOf(false) }
+    var showActions by remember { mutableStateOf(false) }
+    LaunchedEffect(focusPoll, showActions) {
+        if (focusPoll && !showActions) {
+            focus.requestFocus()
+            keyboard?.show()
+            focusPoll = false
+        }
+    }
     var choosePlace by rememberSaveable(model.conversation?.key) { mutableStateOf(false) }
     if (choosePlace) PlacePicker(onDismiss = { choosePlace = false }) { place ->
         choosePlace = false
         model.updateDraft(listOf(place, model.draft.trim()).filter(String::isNotBlank).joinToString("\n"))
     }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) model.selectAttachment(uri)
+    }
+    var pendingPhoto by rememberSaveable { mutableStateOf<String?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        pendingPhoto?.let { path ->
+            val photo = File(path)
+            if (saved) model.selectAttachment(FileProvider.getUriForFile(context, "${context.packageName}.chat-camera", photo))
+            else photo.delete()
+        }
+        pendingPhoto = null
     }
     val size = model.draft.trim().toByteArray().size
     val hasAttachment = model.attachmentDraft != null
-    var showActions by remember { mutableStateOf(false) }
-    Surface(color = Color(0xFF121316)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+    var inputFocused by remember { mutableStateOf(false) }
+    val canAttach = !model.offline && size <= 4096
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0xFF191A1E),
+        border = BorderStroke(1.dp, if (inputFocused) OcAccentHover else MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
+            cameraError?.let {
+                OnechatNotice(it, modifier = Modifier.padding(horizontal = 12.dp))
+            }
             if (hasAttachment) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(model.attachmentDisplayName ?: "Attachment selected", Modifier.weight(1f).padding(start = 8.dp),
@@ -538,47 +591,95 @@ private fun MessageComposer(model: AuthViewModel) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box {
-                    IconButton(onClick = { showActions = true }, enabled = !model.busy) {
-                        Icon(Icons.Outlined.Add, contentDescription = "Composer actions", tint = OcAccentHover)
+                    IconButton(onClick = { showActions = !showActions }, enabled = !model.busy) {
+                        Icon(
+                            if (showActions) Icons.Outlined.Close else Icons.Outlined.Add,
+                            contentDescription = if (showActions) "Close composer actions" else "Composer actions",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     DropdownMenu(expanded = showActions, onDismissRequest = { showActions = false }) {
-                        DropdownMenuItem(text = { Text("Attach file") }, enabled = !model.offline && size <= 4096, onClick = {
+                        DropdownMenuItem(text = { Text("Document") }, enabled = canAttach, onClick = {
                             showActions = false
-                            picker.launch("*/*")
+                            picker.launch(arrayOf("application/*", "text/*"))
                         })
-                        DropdownMenuItem(text = { Text("Share place") }, onClick = {
+                        DropdownMenuItem(text = { Text("Photos & videos") }, enabled = canAttach, onClick = {
+                            showActions = false
+                            picker.launch(arrayOf("image/*", "video/*"))
+                        })
+                        DropdownMenuItem(text = { Text("Camera") }, enabled = canAttach, onClick = {
+                            showActions = false
+                            cameraError = null
+                            try {
+                                val directory = File(context.cacheDir, "chat-camera").apply { mkdirs() }
+                                val photo = File.createTempFile("photo-", ".jpg", directory)
+                                pendingPhoto = photo.path
+                                camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.chat-camera", photo))
+                            } catch (_: android.content.ActivityNotFoundException) {
+                                pendingPhoto?.let { File(it).delete() }
+                                pendingPhoto = null
+                                cameraError = "No camera app is available."
+                            } catch (_: java.io.IOException) {
+                                cameraError = "Could not prepare a photo attachment."
+                            }
+                        })
+                        DropdownMenuItem(text = { Text("Audio") }, enabled = canAttach, onClick = {
+                            showActions = false
+                            picker.launch(arrayOf("audio/*"))
+                        })
+                        DropdownMenuItem(text = { Text("Location") }, onClick = {
                             showActions = false
                             choosePlace = true
                         })
-                        DropdownMenuItem(text = { Text("Create plan") }, enabled = !model.offline, onClick = {
+                        DropdownMenuItem(text = { Text("Poll") }, onClick = {
+                            showActions = false
+                            if (!model.draft.startsWith("Poll: ")) model.updateDraft("Poll: " + model.draft)
+                            focusPoll = true
+                        })
+                        DropdownMenuItem(text = { Text("Event / Plan") }, enabled = !model.offline, onClick = {
                             showActions = false
                             model.startPlanEditor()
                         })
                     }
                 }
-                OutlinedTextField(
+                val textStyle = MaterialTheme.typography.bodyLarge
+                val placeholder = when {
+                    hasAttachment -> "Caption"
+                    model.conversation?.channel == true -> "Message #${model.conversation?.name.orEmpty()}"
+                    else -> "Message @${model.conversation?.name.orEmpty()}"
+                }
+                BasicTextField(
                     value = model.draft,
                     onValueChange = model::updateDraft,
-                    placeholder = { Text(if (hasAttachment) "Caption" else "Type a message") },
-                    supportingText = if (size > 4096) ({ Text("Message is too long") }) else null,
-                    isError = size > 4096,
                     enabled = !model.busy,
                     maxLines = 4,
-                    shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.weight(1f).semantics {
-                        contentDescription = if (hasAttachment) "Caption" else "Message"
+                    textStyle = textStyle.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(OcAccentHover),
+                    modifier = Modifier.weight(1f).focusRequester(focus)
+                        .onFocusChanged { inputFocused = it.isFocused }
+                        .semantics { contentDescription = if (hasAttachment) "Caption" else "Message" },
+                    decorationBox = { field ->
+                        Box(Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
+                            if (model.draft.isEmpty()) {
+                                Text(placeholder, style = textStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            field()
+                        }
                     },
-                    colors = onechatFieldColors(),
                 )
                 IconButton(
                     onClick = model::sendMessage,
                     enabled = !model.busy && !model.offline && size <= 4096 && (hasAttachment || size > 0),
-                    colors = IconButtonDefaults.iconButtonColors(containerColor = OcAccent, contentColor = Color.White),
+                    colors = IconButtonDefaults.iconButtonColors(contentColor = OcAccentHover),
                 ) { Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Send") }
+            }
+            if (size > 4096) {
+                Text("Message is too long", Modifier.padding(start = 52.dp, bottom = 6.dp),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
             }
         }
     }
-
 }
 
 @Composable
@@ -691,7 +792,19 @@ private fun ChatHistory(model: AuthViewModel, modifier: Modifier) {
                         message.sender?.takeIf { it.isNotBlank() && !message.mine && model.conversation?.channel == true }?.let {
                             Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         }
-                        if (message.content.isNotBlank()) Text(readableMessage(message.content))
+                        if (message.content.isNotBlank()) {
+                            val body = remember(message.content) {
+                                val content = message.content
+                                buildAnnotatedString {
+                                    append(readableMessage(content))
+                                    val styles = TextLinkStyles(style = SpanStyle(textDecoration = TextDecoration.Underline))
+                                    for (range in sharedLinkRanges(content)) {
+                                        addLink(LinkAnnotation.Url(content.substring(range), styles), range.first, range.last + 1)
+                                    }
+                                }
+                            }
+                            Text(body)
+                        }
                         sharedLinks(message.content).firstOrNull(::isMapLink)?.let { SharedLink(it) }
                         message.attachment?.let { attachment ->
                             Text(attachment.name, style = MaterialTheme.typography.bodyMedium)
