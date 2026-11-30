@@ -66,6 +66,8 @@ Follow Onechat from source code to an installed app, then from sign-in to the Ch
 
 **How.** The preview workflow includes a group-invites option. The Go service also needs `FEATURE_GROUP_INVITES=true` and the migration that creates `channel_invites`. Check deployment settings and migration results separately when a feature works locally and fails on the live server. [Group invite setup](DEVELOPMENT.md#test-group-invites)
 
+The chat summary query also relies on database schema changes. In a local test, PostgreSQL returned `SQLSTATE 42703` because `channel_members.last_read_at` was missing. The summary route was running and accepted the user's session. Applying the channel read-marker migration adds the fields that record the last message a member read. After a migration, test the same signed-in request again and check that it returns HTTP `200`.
+
 ## Adding what you learn next
 
 For each new topic, record what the concept does, the Onechat problem it solves, where it lives in code or configuration, and one way to verify it. Include the error that led to a decision when it helps explain the fix.
