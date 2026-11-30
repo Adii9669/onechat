@@ -47,25 +47,20 @@ internal data class ChannelDetails(val members: List<ChannelMember>, val eligibl
 internal data class ConversationList(val items: List<Conversation>, val unavailable: String? = null)
 
 internal class ConnectApi(private val session: AuthSession) {
-    fun summaries(): ConversationList = try {
-        decode {
-            ConversationList(JSONArray(session.get("/api/conversations")).objects {
-                Conversation(
-                    id = it.getString("id"),
-                    name = it.getString("name"),
-                    channel = it.getString("kind") == "channel",
-                    preview = it.optString("preview").takeUnless { value -> value.isBlank() || it.isNull("preview") },
-                    lastMessageAt = it.optString("lastMessageAt").takeUnless { value -> value.isBlank() || it.isNull("lastMessageAt") },
-                    unread = if (it.isNull("unread")) null else it.getInt("unread"),
-                )
-            })
+    fun summaries(): List<Conversation> = decode {
+        JSONArray(session.getConversationSummaries()).objects {
+            Conversation(
+                id = it.getString("id"),
+                name = it.getString("name"),
+                channel = it.getString("kind") == "channel",
+                preview = it.optString("preview").takeUnless { value -> value.isBlank() || it.isNull("preview") },
+                lastMessageAt = it.optString("lastMessageAt").takeUnless { value -> value.isBlank() || it.isNull("lastMessageAt") },
+                unread = if (it.isNull("unread")) null else it.getInt("unread"),
+            )
         }
-    } catch (error: AuthFailure) {
-        if (error.status != 404 && error.status != 503) throw error
-        basicConversations()
     }
 
-    private fun basicConversations(): ConversationList {
+    fun chats(): ConversationList {
         val friends = try {
             friends()
         } catch (failure: IOException) {
@@ -176,6 +171,10 @@ internal class ConnectApi(private val session: AuthSession) {
         session.put("/api/chats/channel/${channel.id}/read", JSONObject().put("messageId", messageId))
     }
 
+    fun markDmRead(conversation: Conversation, messageId: String) {
+        session.put("/api/chats/dm/${conversation.id}/read", JSONObject().put("messageId", messageId))
+    }
+
     fun sendMessage(conversation: Conversation, text: String) = decode {
         val kind = if (conversation.channel) "channel" else "dm"
         val target = if (conversation.channel) "channelId" else "receiverId"
@@ -196,6 +195,19 @@ internal class ConnectApi(private val session: AuthSession) {
     } catch (_: JSONException) {
         throw AuthFailure("Onechat returned an unexpected response. Try refreshing.")
     }
+}
+
+internal fun enrichChats(chats: List<Conversation>, summaries: List<Conversation>): List<Conversation> {
+    val byKey = chats.associateBy { it.key }
+    val enriched = summaries.mapNotNull { summary ->
+        byKey[summary.key]?.copy(
+            preview = summary.preview,
+            lastMessageAt = summary.lastMessageAt,
+            unread = summary.unread,
+        )
+    }.distinctBy { it.key }
+    val enrichedKeys = enriched.mapTo(hashSetOf()) { it.key }
+    return enriched + chats.filterNot { it.key in enrichedKeys }
 }
 
 internal fun chatMessage(json: JSONObject, mine: Boolean = json.optBoolean("isMine")) = ChatMessage(

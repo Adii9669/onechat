@@ -22,6 +22,7 @@ import com.onechat.app.connect.ConnectApi
 import com.onechat.app.connect.ConnectTab
 import com.onechat.app.connect.Conversation
 import com.onechat.app.connect.ConversationList
+import com.onechat.app.connect.enrichChats
 import com.onechat.app.connect.FriendDirectory
 import com.onechat.app.connect.GroupInvite
 import com.onechat.app.connect.GroupInviteApi
@@ -36,6 +37,8 @@ import com.onechat.app.storage.ConversationCache
 import com.onechat.app.push.PushRegistration
 import com.onechat.app.push.PushTarget
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.UnknownHostException
 import java.time.Instant
 import org.json.JSONObject
 import java.security.GeneralSecurityException
@@ -73,6 +76,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     private val files by lazy { ChatFiles(application, session) }
     private val cache by lazy { ConversationCache(application) }
     private var cacheWrite: Job? = null
+    private var chatSummaryRefresh: Job? = null
     private val push by lazy { PushRegistration(application) }
     private var pushSync: Job? = null
     private var pendingPush: PushTarget? = null
@@ -127,7 +131,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
         private set
     var chatAccessDenied by mutableStateOf(false)
         private set
-    private var foreground = false
+    private var isInForeground by mutableStateOf(false)
     private var socketJob: Job? = null
     private var sendFrame: ((JSONObject) -> Boolean)? = null
     private var lastTyping = 0L
@@ -138,6 +142,10 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     private val knownReceipts = linkedMapOf<String, MessageReceipt>()
     private val sentReads = linkedSetOf<String>()
     private var readJob: Job? = null
+    private var dmReadJob: Job? = null
+    private var pendingDmRead: Pair<String, String>? = null
+
+    val canReportReads: Boolean get() = isInForeground && !offline
     private var chatRevision = 0
     private var accessEpoch = 0
     private val eventTail = ArrayDeque<Pair<Int, ChatEvent>>()
@@ -199,7 +207,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
         push.localOwner()?.let { push.clearLocal(it) }
         clearOfflineIdentity()
         session.signIn(username.trim(), password).also { runCatching { cache.remember(it) } }
-    }, onConnectionError = "Could not connect to the Onechat server. Check your connection and try again.") {
+    }) {
         authPassword = ""
         account = it
         offline = false
@@ -310,6 +318,8 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun refreshHome() {
+        if (busy) return
+        chatSummaryRefresh?.cancel()
         if (tab == ConnectTab.Plans) {
             runRequest({ planApi.mine() }) { plans = it }
         } else {
@@ -321,7 +331,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
                     if (account?.id == identity.id && tab == selection) conversations = cached
                 }
                 val fresh = when (selection) {
-                    ConnectTab.Chats -> connect.summaries()
+                    ConnectTab.Chats -> connect.chats()
                     ConnectTab.Channels -> ConversationList(connect.channels())
                     ConnectTab.Friends -> ConversationList(connect.friends())
                     ConnectTab.Plans -> ConversationList(emptyList())
@@ -333,6 +343,26 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
             }, networkRead = true) {
                 conversations = it.items
                 notice = it.unavailable
+                if (selection == ConnectTab.Chats) refreshChatSummaries(identity, it)
+            }
+        }
+    }
+
+    private fun refreshChatSummaries(identity: Account, list: ConversationList) {
+        chatSummaryRefresh?.cancel()
+        if (list.items.isEmpty()) return
+        val pendingRead = dmReadJob
+        chatSummaryRefresh = viewModelScope.launch {
+            pendingRead?.join()
+            val enriched = try {
+                withContext(Dispatchers.IO) { enrichChats(list.items, connect.summaries()) }
+            } catch (_: IOException) {
+                return@launch
+            }
+            if (account?.id != identity.id || tab != ConnectTab.Chats || conversations !== list.items) return@launch
+            conversations = enriched
+            if (list.unavailable == null) withContext(Dispatchers.IO) {
+                runCatching { cache.saveConversations(identity, ConnectTab.Chats.name, enriched) }
             }
         }
     }
@@ -426,8 +456,9 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     fun reportVisible(ids: List<String>) {
         readJob?.cancel()
         val selected = conversation ?: return
-        if (offline || connectionStatus != "Live") return
+        if (!canReportReads) return
         if (selected.channel) {
+            if (connectionStatus != "Live") return
             val newest = ids.firstOrNull() ?: return
             if (newest in sentReads) return
             readJob = viewModelScope.launch {
@@ -439,13 +470,28 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
             }
             return
         }
-        readJob = viewModelScope.launch {
-            for (id in ids) {
-                if (id in sentReads) continue
-                if (sendReceipt("read", id)) {
-                    rememberRead(id)
-                    delay(125)
+        val newest = ids.firstOrNull() ?: return
+        val marker = selected.key to newest
+        if (newest in sentReads || pendingDmRead == marker) return
+        dmReadJob?.cancel()
+        pendingDmRead = marker
+        // Keep a visible DM's read request alive when the user returns to Chats.
+        dmReadJob = viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { connect.markDmRead(selected, newest) }
+                if (conversation?.key == selected.key) rememberRead(newest)
+            } catch (error: IOException) {
+                if ((error as? AuthFailure)?.status == 404 &&
+                    conversation?.key == selected.key && connectionStatus == "Live") {
+                    for (id in ids) {
+                        if (id !in sentReads && sendReceipt("read", id)) {
+                            rememberRead(id)
+                            delay(125)
+                        }
+                    }
                 }
+            } finally {
+                if (pendingDmRead == marker) pendingDmRead = null
             }
         }
     }
@@ -589,7 +635,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun setForeground(active: Boolean) {
-        foreground = active
+        isInForeground = active
         if (active) {
             startLive()
             if (account != null && !busy) restorePushPreference()
@@ -604,7 +650,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     private fun startLive() {
         val selected = conversation ?: return
         val user = account ?: return
-        if (!foreground || chatAccessDenied || socketJob?.isActive == true) return
+        if (!isInForeground || chatAccessDenied || socketJob?.isActive == true) return
         socketJob = viewModelScope.launch {
             var backoff = 1_000L
             while (true) {
@@ -846,7 +892,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
 
     private fun updateCalendarSubscription() {
         val user = account
-        if (!foreground || (tab != ConnectTab.Plans && !BuildConfig.GROUP_INVITES_ENABLED) || conversation != null || user == null) {
+        if (!isInForeground || (tab != ConnectTab.Plans && !BuildConfig.GROUP_INVITES_ENABLED) || conversation != null || user == null) {
             calendarSocket?.cancel()
             calendarSocket = null
             return
@@ -929,7 +975,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
             delay(250)
             while (busy) delay(100)
             val revision = planRevision
-            fun active() = foreground && account != null && conversation?.key == chat?.key &&
+            fun active() = isInForeground && account != null && conversation?.key == chat?.key &&
                 (chat != null && !chatAccessDenied || chat == null && tab == ConnectTab.Plans)
             if (!active()) return@launch
             try {
@@ -1049,14 +1095,14 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
             val channel = inviteChannel.takeIf { invitesOpen }
             try {
                 val inbox = withContext(Dispatchers.IO) { inviteApi.list(null) }
-                if (account?.id != identity.id || !foreground) return@launch
+                if (account?.id != identity.id || !isInForeground) return@launch
                 updateInviteBadge(inbox)
                 val currentTab = tab
                 if (changedChannel != null && conversation == null && currentTab in setOf(ConnectTab.Chats, ConnectTab.Channels)) {
                     val updatedConversations = withContext(Dispatchers.IO) {
                         try {
                             if (currentTab == ConnectTab.Chats) {
-                                connect.summaries().takeIf { it.unavailable == null }?.items
+                                connect.chats().takeIf { it.unavailable == null }?.items
                             } else {
                                 connect.channels()
                             }
@@ -1066,6 +1112,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
                     }
                     if (updatedConversations != null && account?.id == identity.id && tab == currentTab && conversation == null && !busy) {
                         conversations = updatedConversations
+                        if (currentTab == ConnectTab.Chats) refreshChatSummaries(identity, ConversationList(updatedConversations))
                     }
                 }
                 if (!invitesOpen || inviteChannel?.key != channel?.key) return@launch
@@ -1089,7 +1136,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
         }.minOrNull() ?: return
         inviteExpiry = viewModelScope.launch {
             delay((deadline - System.currentTimeMillis()).coerceAtLeast(1_000))
-            if (foreground) syncInvites()
+            if (isInForeground) syncInvites()
         }
     }
 
@@ -1215,6 +1262,9 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private fun resetHome() {
+        chatSummaryRefresh?.cancel()
+        dmReadJob?.cancel()
+        pendingDmRead = null
         offline = false
         conversationDrafts.clear()
         pushEnabled = false
@@ -1261,7 +1311,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     private fun <T> runRequest(
         request: suspend () -> T,
         networkRead: Boolean = false,
-        onConnectionError: String = "Could not reach Onechat or save the session. Try again.",
+        onConnectionError: String? = null,
         onSuccess: (T) -> Unit,
     ) {
         if (busy) return
@@ -1306,9 +1356,14 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
                     if (networkRead && (error.status ?: 0) >= 500) offline = true
                     notice = error.message
                 }
-            } catch (_: IOException) {
+            } catch (error: IOException) {
                 if (networkRead) offline = true
-                notice = onConnectionError
+                notice = onConnectionError ?: when (error) {
+                    is UnknownHostException -> "Could not find the Onechat server. Check your internet connection."
+                    is InterruptedIOException -> "The Onechat server took too long to respond. Try again."
+                    is javax.net.ssl.SSLException -> "Could not establish a secure connection to Onechat."
+                    else -> "Could not connect to Onechat. Check your connection and try again."
+                }
             } catch (_: GeneralSecurityException) {
                 notice = "Secure session storage is unavailable. Try again."
             } catch (_: SecurityException) {

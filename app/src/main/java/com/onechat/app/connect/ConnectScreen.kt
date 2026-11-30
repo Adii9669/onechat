@@ -109,6 +109,7 @@ import com.onechat.app.ui.theme.OnechatNotice
 import com.onechat.app.ui.theme.OcBubbleIncoming
 import com.onechat.app.ui.theme.OcBubbleOutgoing
 import java.time.Instant
+import kotlinx.coroutines.flow.first
 
 @Composable
 internal fun ConnectScreen(model: AuthViewModel, account: String) {
@@ -125,6 +126,7 @@ internal fun ConnectScreen(model: AuthViewModel, account: String) {
     val conversation = model.conversation
 
     LaunchedEffect(account) {
+        snapshotFlow { model.busy }.first { !it }
         if (model.conversation == null) model.refreshHome()
     }
 
@@ -346,6 +348,11 @@ internal fun ConnectScreen(model: AuthViewModel, account: String) {
                             modifier = Modifier.semantics { contentDescription = "Notifications" },
                         )
                     }
+                    Text(
+                        "Version ${BuildConfig.VERSION_NAME}",
+                        modifier = Modifier.padding(top = 12.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
                 }
             },
             confirmButton = {
@@ -627,7 +634,9 @@ private fun ChatHistory(model: AuthViewModel, modifier: Modifier) {
     val listState = rememberLazyListState()
     LaunchedEffect(listState, model) {
         snapshotFlow {
-            if (model.connectionStatus != "Live" || model.offline || model.conversation == null) {
+            val status = model.connectionStatus
+            val selected = model.conversation
+            val ids = if (!model.canReportReads || selected == null || (selected.channel && status != "Live")) {
                 emptyList()
             } else {
                 val visible = listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }.toSet()
@@ -635,7 +644,8 @@ private fun ChatHistory(model: AuthViewModel, modifier: Modifier) {
                     !it.mine && it.receipt != MessageReceipt.Read && it.id in visible
                 }.map { it.id }
             }
-        }.collect { model.reportVisible(it) }
+            status to ids
+        }.collect { (_, ids) -> model.reportVisible(ids) }
     }
     val newest = timeline.firstOrNull()?.key
     LaunchedEffect(newest) {

@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.onechat.app.BuildConfig
 
 @Composable
 internal fun AuthScreen(model: AuthViewModel) {
@@ -142,6 +143,11 @@ internal fun AuthScreen(model: AuthViewModel) {
                 model.notice?.let {
                     OnechatNotice(it)
                 }
+                Text(
+                    "Version ${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
