@@ -64,6 +64,17 @@ android {
     }
 }
 
+val previewBuild = providers.gradleProperty("onechatPreviewBuild").orNull?.toInt()
+if (previewBuild != null) {
+    require(previewBuild > 0) { "onechatPreviewBuild must be a positive build number" }
+    androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+        variant.outputs.forEach { output ->
+            output.versionCode.set(output.versionCode.get() + previewBuild)
+            output.versionName.set("${output.versionName.get()}-preview.$previewBuild")
+        }
+    }
+}
+
 kotlin {
     compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
 }

@@ -22,6 +22,8 @@ The website APK at `../frontend/public/onechat.apk` has version code 1 and an An
 
 ## Install a GitHub preview on a phone
 
+Every update to `main` runs **Build Android preview** and publishes its APK as a GitHub release after the build succeeds. GitHub's workflow build number identifies the preview version. Manual builds remain available for branch testing.
+
 [Download the latest Android preview](https://github.com/Adii9669/onechat/releases/latest/download/Onechat-Preview.apk). Run **Build Android preview** in GitHub Actions to publish a new APK. Leave **Show this APK under GitHub Latest release** on for the direct download link, or turn it off to publish a separate prerelease. The APK is a debug preview connected to the live Go API and installs as `com.onechat.app.debug`. Enable the group invites option only when the live API supports it.
 
 Each clean GitHub runner can generate a different debug signing key. If Android rejects an update because the signature changed, uninstall the previous preview and install the new APK. Uninstalling clears the preview's local session and cache.
