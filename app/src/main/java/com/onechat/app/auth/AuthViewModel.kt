@@ -1263,7 +1263,13 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
                 if (networkRead) offline = false
                 onSuccess(result)
             } catch (error: AuthFailure) {
-                if (error.status == 401 && account != null) {
+                if (error.status == 401 && account != null && withContext(Dispatchers.IO) {
+                    try {
+                        session.restore() == null
+                    } catch (_: IOException) {
+                        false
+                    }
+                }) {
                     val expiredAccount = account?.id
                     withContext(Dispatchers.IO) {
                         expiredAccount?.let { push.clearLocal(it) }
