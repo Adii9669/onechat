@@ -54,9 +54,9 @@ Follow Onechat from source code to an installed app, then from sign-in to the Ch
 
 **What.** Chat summaries combine direct messages and channels with the latest preview, activity time, and unread count. The offline cache stores previous data for the current account.
 
-**Why.** A single summary request can load the list in one trip. If that request fails, the app can still show conversations from separate Friends and Channels requests.
+**Why.** Loading Friends and Channels directly gives Android the same conversation sources as web. A slower summary query can add previews and unread counts after the list is on screen.
 
-**How.** Chats requests `/api/conversations`. If it returns `404` or `503`, the app tries the two list endpoints and displays whichever results it gets. It preserves the existing cache after a partial response. A failed load has a Retry action, while a successful response with zero results shows an empty state. If the summary request fails while sign-in works, look at that endpoint and the backend logs. [Conversation requests](app/src/main/java/com/onechat/app/connect/ConnectApi.kt) · [Offline cache](app/src/main/java/com/onechat/app/storage/ConversationCache.kt)
+**How.** Chats loads `/api/friends` and `/api/channels/` and displays whichever results it gets. A separate request to `/api/conversations` adds metadata only to entries already in that list. It preserves the existing cache after a partial response. A failed load has a Retry action, while a successful response with zero results shows an empty state. [Conversation requests](app/src/main/java/com/onechat/app/connect/ConnectApi.kt) · [Offline cache](app/src/main/java/com/onechat/app/storage/ConversationCache.kt)
 
 ## Feature flags and database migrations
 

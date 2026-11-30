@@ -109,6 +109,7 @@ import com.onechat.app.ui.theme.OnechatNotice
 import com.onechat.app.ui.theme.OcBubbleIncoming
 import com.onechat.app.ui.theme.OcBubbleOutgoing
 import java.time.Instant
+import kotlinx.coroutines.flow.first
 
 @Composable
 internal fun ConnectScreen(model: AuthViewModel, account: String) {
@@ -125,6 +126,7 @@ internal fun ConnectScreen(model: AuthViewModel, account: String) {
     val conversation = model.conversation
 
     LaunchedEffect(account) {
+        snapshotFlow { model.busy }.first { !it }
         if (model.conversation == null) model.refreshHome()
     }
 

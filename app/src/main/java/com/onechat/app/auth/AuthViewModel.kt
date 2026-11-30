@@ -22,6 +22,7 @@ import com.onechat.app.connect.ConnectApi
 import com.onechat.app.connect.ConnectTab
 import com.onechat.app.connect.Conversation
 import com.onechat.app.connect.ConversationList
+import com.onechat.app.connect.enrichChats
 import com.onechat.app.connect.FriendDirectory
 import com.onechat.app.connect.GroupInvite
 import com.onechat.app.connect.GroupInviteApi
@@ -75,6 +76,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     private val files by lazy { ChatFiles(application, session) }
     private val cache by lazy { ConversationCache(application) }
     private var cacheWrite: Job? = null
+    private var chatSummaryRefresh: Job? = null
     private val push by lazy { PushRegistration(application) }
     private var pushSync: Job? = null
     private var pendingPush: PushTarget? = null
@@ -312,6 +314,8 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun refreshHome() {
+        if (busy) return
+        chatSummaryRefresh?.cancel()
         if (tab == ConnectTab.Plans) {
             runRequest({ planApi.mine() }) { plans = it }
         } else {
@@ -323,7 +327,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
                     if (account?.id == identity.id && tab == selection) conversations = cached
                 }
                 val fresh = when (selection) {
-                    ConnectTab.Chats -> connect.summaries()
+                    ConnectTab.Chats -> connect.chats()
                     ConnectTab.Channels -> ConversationList(connect.channels())
                     ConnectTab.Friends -> ConversationList(connect.friends())
                     ConnectTab.Plans -> ConversationList(emptyList())
@@ -335,6 +339,24 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
             }, networkRead = true) {
                 conversations = it.items
                 notice = it.unavailable
+                if (selection == ConnectTab.Chats) refreshChatSummaries(identity, it)
+            }
+        }
+    }
+
+    private fun refreshChatSummaries(identity: Account, list: ConversationList) {
+        chatSummaryRefresh?.cancel()
+        if (list.items.isEmpty()) return
+        chatSummaryRefresh = viewModelScope.launch {
+            val enriched = try {
+                withContext(Dispatchers.IO) { enrichChats(list.items, connect.summaries()) }
+            } catch (_: IOException) {
+                return@launch
+            }
+            if (account?.id != identity.id || tab != ConnectTab.Chats || conversations !== list.items) return@launch
+            conversations = enriched
+            if (list.unavailable == null) withContext(Dispatchers.IO) {
+                runCatching { cache.saveConversations(identity, ConnectTab.Chats.name, enriched) }
             }
         }
     }
@@ -1058,7 +1080,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
                     val updatedConversations = withContext(Dispatchers.IO) {
                         try {
                             if (currentTab == ConnectTab.Chats) {
-                                connect.summaries().takeIf { it.unavailable == null }?.items
+                                connect.chats().takeIf { it.unavailable == null }?.items
                             } else {
                                 connect.channels()
                             }
@@ -1068,6 +1090,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
                     }
                     if (updatedConversations != null && account?.id == identity.id && tab == currentTab && conversation == null && !busy) {
                         conversations = updatedConversations
+                        if (currentTab == ConnectTab.Chats) refreshChatSummaries(identity, ConversationList(updatedConversations))
                     }
                 }
                 if (!invitesOpen || inviteChannel?.key != channel?.key) return@launch
@@ -1217,6 +1240,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private fun resetHome() {
+        chatSummaryRefresh?.cancel()
         offline = false
         conversationDrafts.clear()
         pushEnabled = false

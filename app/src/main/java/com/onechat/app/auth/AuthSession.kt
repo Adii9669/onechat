@@ -41,6 +41,9 @@ internal class AuthSession private constructor(context: Context) {
         .readTimeout(90, TimeUnit.SECONDS)
         .callTimeout(100, TimeUnit.SECONDS)
         .build()
+    private val chatSummaryClient = client.newBuilder()
+        .callTimeout(5, TimeUnit.SECONDS)
+        .build()
     private val objectStorage = transfers.newBuilder()
         .cookieJar(okhttp3.CookieJar.NO_COOKIES)
         .build()
@@ -90,6 +93,9 @@ internal class AuthSession private constructor(context: Context) {
 
     fun get(path: String, query: Map<String, String> = emptyMap()): String =
         authorized(path, query = query).body
+
+    fun getConversationSummaries(): String =
+        request("/api/conversations", body = null, http = chatSummaryClient).also(::requireSuccess).body
 
     fun post(path: String, body: JSONObject): String = authorized(path, body).body
 
