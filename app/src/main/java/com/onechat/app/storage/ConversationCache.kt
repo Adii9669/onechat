@@ -111,8 +111,14 @@ internal class ConversationCache(context: Context) {
                     sender = it.optString("sender").takeUnless { _ -> it.isNull("sender") },
                     createdAt = it.getString("createdAt"),
                     mine = it.getBoolean("mine"),
-                    attachment = file?.let { ChatAttachment(it.getString("name"), it.getBoolean("preview"), it.getBoolean("media")) },
+                    attachment = file?.let {
+                        ChatAttachment(it.getString("name"), it.getBoolean("preview"), it.getBoolean("media"), it.optBoolean("audio"))
+                    },
                     receipt = MessageReceipt.valueOf(it.getString("receipt")),
+                    replyToId = it.optString("replyToId").takeUnless { _ -> it.isNull("replyToId") },
+                    deletedAt = it.optString("deletedAt").takeIf(String::isNotBlank),
+                    removalRequested = it.optBoolean("removalRequested"),
+                    editedAt = it.optString("editedAt").takeUnless { _ -> it.isNull("editedAt") },
                 )
             }
             ChatPage(messages, null)
@@ -121,10 +127,12 @@ internal class ConversationCache(context: Context) {
     fun saveHistory(account: Account, chat: Conversation, page: ChatPage) {
         val contents = JSONArray(page.messages.take(50).map { message ->
             val file = message.attachment?.let {
-                JSONObject().put("name", it.name).put("preview", it.canPreview).put("media", it.isMedia)
+                JSONObject().put("name", it.name).put("preview", it.canPreview).put("media", it.isMedia).put("audio", it.audioMimeType)
             } ?: JSONObject.NULL
             JSONObject().put("id", message.id).put("content", message.content)
                 .put("sender", message.sender ?: JSONObject.NULL).put("createdAt", message.createdAt)
+                .put("replyToId", message.replyToId).put("editedAt", message.editedAt)
+                .put("deletedAt", message.deletedAt).put("removalRequested", message.removalRequested)
                 .put("mine", message.mine).put("attachment", file).put("receipt", message.receipt.name)
         })
         save(account, chatKey(chat), contents)

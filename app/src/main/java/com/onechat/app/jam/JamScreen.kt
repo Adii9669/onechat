@@ -10,6 +10,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,13 +18,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.onechat.app.ui.theme.OnechatPanel
+import com.onechat.app.ui.theme.OnechatNotice
+import com.onechat.app.ui.theme.onechatFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -36,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
@@ -209,28 +213,37 @@ internal fun JamScreen(jam: JamState, modifier: Modifier = Modifier) {
                 OutlinedTextField(
                     query, { query = it }, label = { Text("Search $source") }, singleLine = true,
                     modifier = Modifier.weight(1f),
+                    colors = onechatFieldColors(),
                 )
                 TextButton(onClick = { requestedQuery = query.trim(); refresh++ }, enabled = !busy) { Text("Search") }
             }
             if (busy) Text("Loading…", Modifier.padding(8.dp))
-            notice?.let { Text(it, Modifier.padding(8.dp)) }
+            notice?.let { OnechatNotice(it, Modifier.padding(vertical = 8.dp)) }
         }
         if (source == "Queue") {
             JamQueue(jam)
         } else {
-            LazyColumn {
-                if (tracks.isEmpty() && !(discover && busy)) item { Text("No tracks to show.", Modifier.padding(12.dp)) }
+            LazyColumn(
+                contentPadding = PaddingValues(vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (tracks.isEmpty() && !(discover && busy)) item {
+                    OnechatPanel { Text("No tracks to show.", style = MaterialTheme.typography.bodyMedium) }
+                }
                 items(tracks, key = { it.key }) { track ->
-                    Text(track.name, style = MaterialTheme.typography.titleMedium)
-                    if (track.artist.isNotBlank()) Text(track.artist)
-                    Row(Modifier.horizontalScroll(rememberScrollState())) {
-                        TextButton(onClick = { jam.play(track) }, enabled = jam.player != null) { Text("Play") }
-                        TextButton(onClick = { jam.play(track, enqueue = true) }, enabled = jam.player != null) { Text("Queue") }
-                        TextButton(onClick = { jam.favorite(track) }) {
-                            Text(if (jam.favorites.any { it.key == track.key }) "Unfavorite" else "Favorite")
+                    OnechatPanel {
+                        Text(track.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (track.artist.isNotBlank()) Text(
+                            track.artist, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { jam.play(track) }, enabled = jam.player != null) { Text("Play") }
+                            TextButton(onClick = { jam.play(track, enqueue = true) }, enabled = jam.player != null) { Text("Queue") }
+                            TextButton(onClick = { jam.favorite(track) }) {
+                                Text(if (jam.favorites.any { it.key == track.key }) "Unfavorite" else "Favorite")
+                            }
                         }
                     }
-                    HorizontalDivider()
                 }
             }
         }
@@ -243,18 +256,24 @@ private fun JamQueue(jam: JamState) {
     val entries = remember(controller, jam.revision) {
         List(controller?.mediaItemCount ?: 0) { controller?.getMediaItemAt(it) }
     }
-    LazyColumn {
-        if (entries.isEmpty()) item { Text("The queue is empty.", Modifier.padding(12.dp)) }
+    LazyColumn(
+        contentPadding = PaddingValues(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (entries.isEmpty()) item { OnechatPanel { Text("The queue is empty.") } }
         items(entries.size) { index ->
             val item = entries[index]
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(item?.mediaMetadata?.title?.toString().orEmpty(), Modifier.weight(1f))
-                TextButton(onClick = {
-                    controller?.seekToDefaultPosition(index)
-                    controller?.prepare()
-                    controller?.play()
-                }) { Text("Play") }
-                TextButton(onClick = { controller?.removeMediaItem(index) }) { Text("Remove") }
+            OnechatPanel {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(item?.mediaMetadata?.title?.toString().orEmpty(), Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    TextButton(onClick = {
+                        controller?.seekToDefaultPosition(index)
+                        controller?.prepare()
+                        controller?.play()
+                    }) { Text("Play") }
+                    TextButton(onClick = { controller?.removeMediaItem(index) }) { Text("Remove") }
+                }
             }
         }
     }
@@ -279,10 +298,14 @@ internal fun JamMiniPlayer(jam: JamState) {
             delay(500)
         }
     }
-    Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(track.name, modifier = Modifier.weight(1f), maxLines = 1)
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, end = 12.dp)) {
+            Text(track.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { controller.seekToPreviousMediaItem() }, enabled = controller.hasPreviousMediaItem()) { Text("Prev") }
                 TextButton(onClick = {
                     if (state.first) controller.pause()

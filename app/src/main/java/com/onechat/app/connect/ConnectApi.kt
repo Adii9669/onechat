@@ -1,5 +1,6 @@
 package com.onechat.app.connect
 
+import com.onechat.app.BuildConfig
 import com.onechat.app.auth.AuthFailure
 import com.onechat.app.auth.AuthSession
 import java.io.IOException
@@ -30,6 +31,10 @@ internal data class ChatMessage(
     val mine: Boolean,
     val attachment: ChatAttachment?,
     val receipt: MessageReceipt,
+    val replyToId: String? = null,
+    val editedAt: String? = null,
+    val deletedAt: String? = null,
+    val removalRequested: Boolean = false,
 )
 internal enum class MessageReceipt {
     Sent, Delivered, Read;
@@ -38,6 +43,17 @@ internal enum class MessageReceipt {
         fun parse(value: String): MessageReceipt? = entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
     }
 }
+
+internal data class MessageEditVersion(val content: String, val editedAt: String?, val conflict: Boolean)
+
+internal data class MessageActions(
+    val reply: Boolean,
+    val edit: Boolean,
+    val copy: Boolean,
+    val deleteForMe: Boolean,
+    val deleteForEveryone: Boolean,
+    val requestRemoval: Boolean,
+)
 
 internal data class ChatPage(val messages: List<ChatMessage>, val olderCursor: String?)
 
@@ -53,7 +69,7 @@ internal class ConnectApi(private val session: AuthSession) {
                 id = it.getString("id"),
                 name = it.getString("name"),
                 channel = it.getString("kind") == "channel",
-                preview = it.optString("preview").takeUnless { value -> value.isBlank() || it.isNull("preview") },
+                preview = it.optString("preview").takeUnless { value -> value.isBlank() || it.isNull("preview") }?.chatPollPreview(),
                 lastMessageAt = it.optString("lastMessageAt").takeUnless { value -> value.isBlank() || it.isNull("lastMessageAt") },
                 unread = if (it.isNull("unread")) null else it.getInt("unread"),
             )
@@ -181,16 +197,64 @@ internal class ConnectApi(private val session: AuthSession) {
         session.put("/api/chats/dm/${conversation.id}/read", JSONObject().put("messageId", messageId))
     }
 
-    fun sendMessage(conversation: Conversation, text: String) = decode {
+    fun sendMessage(conversation: Conversation, text: String, replyToId: String? = null) = decode {
         val kind = if (conversation.channel) "channel" else "dm"
         val target = if (conversation.channel) "channelId" else "receiverId"
-        val body = JSONObject().put("type", kind).put(target, conversation.id).put("content", text)
+        val body = JSONObject().put("type", kind).put(target, conversation.id).put("content", text).put("replyToId", replyToId)
         chatMessage(JSONObject(session.post("/api/messages", body)))
     }
 
-    fun deleteMessage(message: ChatMessage, forEveryone: Boolean) {
+    fun messageActions(id: String): MessageActions = decode {
+        val json = JSONObject(session.get("/api/messages/$id/actions"))
+        MessageActions(
+            reply = json.getBoolean("reply"),
+            edit = json.getBoolean("edit"),
+            copy = json.getBoolean("copy"),
+            deleteForMe = json.getBoolean("deleteForMe"),
+            deleteForEveryone = json.getBoolean("deleteForEveryone"),
+            requestRemoval = json.optBoolean("requestRemoval"),
+        )
+    }
+
+    fun editMessage(id: String, content: String): ChatEvent.Edited = decode {
+        val updated = JSONObject(session.put("/api/messages/$id", JSONObject().put("content", content)))
+        ChatEvent.Edited(id, updated.getString("content"), updated.getString("editedAt"))
+    }
+
+    fun reviseMessage(message: ChatMessage, content: String): MessageEditVersion = decode {
+        val body = JSONObject().put("content", content).put("expectedEditedAt", message.editedAt ?: JSONObject.NULL)
+        var conflict = false
+        val response = try {
+            session.patch("/api/messages/${message.id}", body)
+        } catch (error: AuthFailure) {
+            if (error.status != 409 || error.conflictBody == null) throw error
+            conflict = true
+            error.conflictBody
+        }
+        val json = JSONObject(response)
+        MessageEditVersion(
+            json.getString("content"),
+            json.optString("editedAt").takeUnless { json.isNull("editedAt") },
+            conflict,
+        )
+    }
+
+    fun chatPollVotes(messageId: String, choices: Set<Int>?): ChatPollVotes = decode {
+        val path = "/api/messages/$messageId/poll"
+        val response = if (choices == null) session.get(path)
+            else session.put(path, JSONObject().put("choices", JSONArray(choices.toList())))
+        ChatPollVotes.decode(JSONObject(response))
+    }
+
+    fun deleteMessage(message: ChatMessage, forEveryone: Boolean): String? {
         val scope = if (forEveryone) "everyone" else "me"
-        session.delete("/api/messages/${message.id}", JSONObject().put("scope", scope))
+        val resultQuery = if (BuildConfig.MESSAGE_ACTIONS_ENABLED) "?result=1" else ""
+        val body = session.delete("/api/messages/${message.id}$resultQuery", JSONObject().put("scope", scope))
+        return body.takeIf { it.isNotBlank() }?.let { decode { JSONObject(it).optString("deletedAt").takeIf(String::isNotBlank) } }
+    }
+
+    fun requestRemoval(id: String) {
+        session.post("/api/messages/$id/removal-request", JSONObject())
     }
 
     private fun <T> JSONArray.objects(map: (JSONObject) -> T): List<T> =
@@ -224,4 +288,26 @@ internal fun chatMessage(json: JSONObject, mine: Boolean = json.optBoolean("isMi
     mine = mine,
     attachment = json.chatAttachment(),
     receipt = MessageReceipt.parse(json.optString("status")) ?: MessageReceipt.Sent,
+    replyToId = json.optString("replyToId").takeUnless { json.isNull("replyToId") },
+    editedAt = json.optString("editedAt").takeUnless { json.isNull("editedAt") },
+    deletedAt = json.optString("deletedAt").takeIf { BuildConfig.MESSAGE_ACTIONS_ENABLED && it.isNotBlank() },
+    removalRequested = BuildConfig.MESSAGE_ACTIONS_ENABLED && json.optBoolean("removalRequested"),
 )
+
+internal val ChatMessage.canEdit: Boolean get() = mine && deletedAt == null && when {
+    attachment != null -> BuildConfig.MESSAGE_ACTIONS_ENABLED && !attachment.canPlayAudio
+    else -> content.isNotBlank() && content.chatPoll() == null
+}
+internal fun ChatMessage.quoteText(): String =
+    content.chatPoll()?.question ?: when {
+        attachment?.canPlayAudio == true -> "Voice message"
+        attachment?.canPreview == true -> "Photo"
+        attachment != null -> attachment.name
+        content.isNotBlank() -> content.trim()
+        else -> "Message"
+    }
+
+internal fun ChatMessage.withReplyReferenceFrom(incoming: ChatMessage): ChatMessage =
+    if (id == incoming.id && deletedAt == null && replyToId == null && incoming.replyToId != null) {
+        copy(replyToId = incoming.replyToId)
+    } else this

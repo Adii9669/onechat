@@ -3,6 +3,7 @@ package com.onechat.app.connect
 import com.onechat.app.auth.AuthFailure
 import com.onechat.app.auth.AuthSession
 import java.io.IOException
+import java.time.Instant
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -10,16 +11,20 @@ import kotlinx.coroutines.flow.callbackFlow
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import com.onechat.app.BuildConfig
 import org.json.JSONObject
 
 internal sealed interface ChatEvent {
     data class Connected(val send: (JSONObject) -> Boolean) : ChatEvent
+    data class Presence(val online: Boolean?, val lastActiveAt: Instant?) : ChatEvent
     data class Typing(val userId: String, val active: Boolean) : ChatEvent
     data class InvitesChanged(val channelId: String) : ChatEvent
     data class PlanChanged(val id: String, val eventId: String) : ChatEvent
     data class Receipt(val id: String, val status: MessageReceipt) : ChatEvent
     data class Message(val message: ChatMessage) : ChatEvent
-    data class Deleted(val id: String) : ChatEvent
+    data class Edited(val id: String, val content: String, val editedAt: String) : ChatEvent
+    data class Deleted(val id: String, val deletedAt: String? = null) : ChatEvent
+    data class RemovalRequested(val id: String) : ChatEvent
 }
 
 internal fun AuthSession.chatEvents(conversation: Conversation?, userId: String) = callbackFlow {
@@ -78,22 +83,45 @@ internal fun AuthSession.chatEvents(conversation: Conversation?, userId: String)
                 }
                 return
             }
-            when (envelope.optString("event")) {
+            when (kind) {
+                "presence.updated", "presence.unavailable" -> {
+                    if (conversation?.channel != false || conversation.id == userId ||
+                        data.optString("userId") != conversation.id
+                    ) return
+                    val online = data.opt("online") as? Boolean
+                    val lastActive = if (online == false && !data.isNull("lastActiveAt")) {
+                        runCatching { Instant.parse(data.getString("lastActiveAt")) }.getOrNull()
+                    } else null
+                    offer(webSocket, ChatEvent.Presence(online, lastActive))
+                }
                 "channel.joined" -> if (conversation?.channel == true && data.optString("channelId") == conversation.id) {
                     offer(webSocket, ChatEvent.Connected { webSocket.send(it.toString()) })
                 }
                 "channel.join_denied" -> if (conversation?.channel == true && data.optString("channelId") == conversation.id) {
                     close(AuthFailure("You no longer have access to this channel.", 403))
                 }
-                "message", "message.deleted" -> {
+                "message.removal_requested" -> if (BuildConfig.MESSAGE_ACTIONS_ENABLED && conversation?.channel == true &&
+                    data.optString("channelId") == conversation.id && data.optString("senderId") == userId
+                ) {
+                    val id = data.optString("messageId")
+                    if (id.isNotBlank()) offer(webSocket, ChatEvent.RemovalRequested(id))
+                }
+                "message", "message.edited", "message.deleted" -> {
                     val sender = data.optJSONObject("sender")?.optString("id") ?: data.optString("senderId")
                     if (conversation == null || !belongsToConversation(conversation, userId, sender, data)) return
                     if (envelope.optString("event") == "message.deleted") {
+                        if (!data.isNull("hiddenFor") && data.optString("hiddenFor") != userId) return
                         val id = data.optString("messageId")
-                        if (id.isNotBlank()) offer(webSocket, ChatEvent.Deleted(id))
+                        val deletedAt = data.optString("deletedAt").takeIf { BuildConfig.MESSAGE_ACTIONS_ENABLED && it.isNotBlank() }
+                        if (id.isNotBlank()) offer(webSocket, ChatEvent.Deleted(id, deletedAt))
                     } else {
                         val id = data.optString("id")
                         if (id.isBlank()) return
+                        if (kind == "message.edited") {
+                            val editedAt = data.optString("editedAt")
+                            if (editedAt.isNotBlank()) offer(webSocket, ChatEvent.Edited(id, data.optString("content"), editedAt))
+                            return
+                        }
                         offer(
                             webSocket,
                             ChatEvent.Message(chatMessage(data, mine = sender == userId)),
@@ -113,7 +141,12 @@ internal fun AuthSession.chatEvents(conversation: Conversation?, userId: String)
             close(AuthFailure("Live chat disconnected.", status))
         }
     })
+    val presencePolling = if (conversation?.channel == false && conversation.id != userId) launch {
+        val request = JSONObject().put("type", "get_presence").put("receiverId", conversation.id).toString()
+        while (socket.send(request)) delay(10_000)
+    } else null
     awaitClose {
+        presencePolling?.cancel()
         joinDeadline.cancel()
         socket.cancel()
     }

@@ -146,7 +146,10 @@ internal class OnechatMessagingService : FirebaseMessagingService() {
         val notification = Notification.Builder(this, if (plan) PLANS else MESSAGES)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle("Onechat")
-            .setContentText(if (plan) "A plan changed" else "New message")
+            .setContentText(
+                if (plan) "A plan changed"
+                else data["replySender"]?.takeIf { it.isNotBlank() }?.let { "$it replied to you" } ?: "New message",
+            )
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(open)
             .setAutoCancel(true)

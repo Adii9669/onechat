@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.onechat.app.connect.ChannelDetails
@@ -17,7 +18,10 @@ import com.onechat.app.connect.ChatEvent
 import com.onechat.app.connect.ChatFiles
 import com.onechat.app.connect.ChatMessage
 import com.onechat.app.connect.ChatPage
+import com.onechat.app.connect.ChatPoll
 import com.onechat.app.connect.chatEvents
+import com.onechat.app.connect.canEdit
+import com.onechat.app.connect.withReplyReferenceFrom
 import com.onechat.app.connect.ConnectApi
 import com.onechat.app.connect.ConnectTab
 import com.onechat.app.connect.Conversation
@@ -36,6 +40,7 @@ import com.onechat.app.connect.MessageReceipt
 import com.onechat.app.storage.ConversationCache
 import com.onechat.app.push.PushRegistration
 import com.onechat.app.push.PushTarget
+import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.UnknownHostException
@@ -91,6 +96,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
         private set
     var attachmentDisplayName by mutableStateOf<String?>(null)
         private set
+    private var voiceDraft: File? = null
     var attachmentDraft by mutableStateOf<Uri?>(null)
         private set
     var uploadPercent by mutableStateOf<Int?>(null)
@@ -124,8 +130,10 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     val timelinePlanCountRevisions = mutableStateMapOf<String, Int>()
     var conversation by mutableStateOf<Conversation?>(null)
         private set
-    private val conversationDrafts = linkedMapOf<String, String>()
+    private val conversationDrafts = linkedMapOf<String, Pair<String, ChatMessage?>>()
     var draft by mutableStateOf("")
+        private set
+    var peerPresence by mutableStateOf<ChatEvent.Presence?>(null)
         private set
     var connectionStatus by mutableStateOf("Connecting…")
         private set
@@ -348,20 +356,24 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    private fun refreshChatSummaries(identity: Account, list: ConversationList) {
+    private fun refreshChatSummaries(identity: Account, list: ConversationList? = null) {
         chatSummaryRefresh?.cancel()
-        if (list.items.isEmpty()) return
+        if (list?.items?.isEmpty() == true) return
+        val previous = conversations
         val pendingRead = dmReadJob
         chatSummaryRefresh = viewModelScope.launch {
             pendingRead?.join()
             val enriched = try {
-                withContext(Dispatchers.IO) { enrichChats(list.items, connect.summaries()) }
+                withContext(Dispatchers.IO) {
+                    val summaries = connect.summaries()
+                    if (list == null) summaries else enrichChats(list.items, summaries)
+                }
             } catch (_: IOException) {
                 return@launch
             }
-            if (account?.id != identity.id || tab != ConnectTab.Chats || conversations !== list.items) return@launch
+            if (account?.id != identity.id || tab != ConnectTab.Chats || conversations !== previous) return@launch
             conversations = enriched
-            if (list.unavailable == null) withContext(Dispatchers.IO) {
+            if (list?.unavailable == null) withContext(Dispatchers.IO) {
                 runCatching { cache.saveConversations(identity, ConnectTab.Chats.name, enriched) }
             }
         }
@@ -375,10 +387,12 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
 
     fun openConversation(value: Conversation) {
         if (busy) return
+        clearMessageAction()
         conversation = value
-        draft = conversationDrafts.remove(value.key).orEmpty()
-        attachmentDraft = null
-        attachmentDisplayName = null
+        val savedDraft = conversationDrafts.remove(value.key)
+        draft = savedDraft?.first.orEmpty()
+        if (BuildConfig.MESSAGE_ACTIONS_ENABLED) replyTarget = savedDraft?.second
+        clearAttachment()
         attachmentPreview = null
         history = null
         chatAccessDenied = false
@@ -392,8 +406,12 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
 
     private fun closeConversation(force: Boolean) {
         if (busy && !force) return
+        val savedReply = (if (editTarget == null) replyTarget else replyBeforeEdit)
+            .takeIf { BuildConfig.MESSAGE_ACTIONS_ENABLED }
+        clearMessageAction()
         if (!force) conversation?.key?.let { key ->
-            if (draft.isBlank()) conversationDrafts.remove(key) else conversationDrafts[key] = draft
+            if (draft.isBlank() && savedReply == null) conversationDrafts.remove(key)
+            else conversationDrafts[key] = draft to savedReply
             if (conversationDrafts.size > 20) conversationDrafts.remove(conversationDrafts.keys.first())
         }
         stopLive()
@@ -402,17 +420,52 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
         channelDetails = null
         conversation = null
         draft = ""
-        attachmentDraft = null
-        attachmentDisplayName = null
+        clearAttachment()
         attachmentPreview = null
         history = null
         notice = null
-        if (!force && tab == ConnectTab.Chats) refreshHome()
-        if (!force) updateCalendarSubscription()
+        if (!force && tab == ConnectTab.Chats && !offline) {
+            account?.let { refreshChatSummaries(it) }
+        }
+        updateCalendarSubscription()
+    }
+
+    var replyTarget by mutableStateOf<ChatMessage?>(null)
+        private set
+    var editTarget by mutableStateOf<ChatMessage?>(null)
+        private set
+    private var draftBeforeEdit = ""
+    private var replyBeforeEdit: ChatMessage? = null
+    val editHasChanges get() = editTarget?.let { draft.trim() != it.content.trim() } == true
+
+    fun replyTo(message: ChatMessage) {
+        if (conversation == null || chatAccessDenied || busy || message.deletedAt != null) return
+        clearMessageAction()
+        replyTarget = message
+    }
+
+    fun editChatMessage(message: ChatMessage) {
+        if (conversation == null || chatAccessDenied || busy || offline || !message.canEdit || attachmentDraft != null) return
+        if (editTarget != null) clearMessageAction()
+        draftBeforeEdit = draft
+        replyBeforeEdit = replyTarget.takeIf { BuildConfig.MESSAGE_ACTIONS_ENABLED }
+        replyTarget = null
+        editTarget = message
+        draft = message.content
+    }
+
+    fun clearMessageAction() {
+        val wasEditing = editTarget != null
+        if (wasEditing) draft = draftBeforeEdit
+        draftBeforeEdit = ""
+        editTarget = null
+        replyTarget = replyBeforeEdit.takeIf { wasEditing && BuildConfig.MESSAGE_ACTIONS_ENABLED }
+        replyBeforeEdit = null
     }
 
     fun updateDraft(text: String) {
         draft = text
+        if (BuildConfig.MESSAGE_ACTIONS_ENABLED && editTarget != null) return
         val selected = conversation ?: return
         if (!selected.channel || sendFrame == null) return
         if (text.isBlank()) {
@@ -511,28 +564,144 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
         }
         val selected = conversation ?: return
         val text = draft.trim()
-        if (chatAccessDenied || offline || text.isEmpty() || text.toByteArray().size > 4096) return
+        val editing = editTarget
+        val canEmptyCaption = BuildConfig.MESSAGE_ACTIONS_ENABLED && editing?.attachment != null
+        if (chatAccessDenied || offline || (text.isEmpty() && !canEmptyCaption) || text.toByteArray().size > 4096) return
         stopTyping()
         val epoch = accessEpoch
+        if (editing != null) {
+            if (BuildConfig.MESSAGE_ACTIONS_ENABLED) {
+                if (!editHasChanges) {
+                    clearMessageAction()
+                    return
+                }
+                runRequest(request = {
+                    try {
+                        connect.reviseMessage(editing, text)
+                    } catch (error: AuthFailure) {
+                        if (error.status == 405) {
+                            throw AuthFailure("This server needs an update to edit messages. Your changes are still here.", 405)
+                        }
+                        if (error.status == 404) {
+                            withContext(Dispatchers.Main.immediate) {
+                                if (editTarget?.id == editing.id) clearMessageAction()
+                            }
+                            throw AuthFailure("This message is no longer available.", 404)
+                        }
+                        throw error
+                    }
+                }) { result ->
+                    if (accessEpoch == epoch && conversation?.key == selected.key) {
+                        result.editedAt?.let { applyLive(ChatEvent.Edited(editing.id, result.content, it)) }
+                        if (result.conflict) {
+                            editTarget = editing.copy(content = result.content, editedAt = result.editedAt)
+                            notice = "This message changed on another device. Review the latest text and save again."
+                        } else clearMessageAction()
+                    }
+                }
+                return
+            }
+            runRequest({ connect.editMessage(editing.id, text) }) { event ->
+                if (accessEpoch == epoch && conversation?.key == selected.key) {
+                    applyLive(event)
+                    clearMessageAction()
+                }
+            }
+            return
+        }
+        val replyId = replyTarget?.id
         runRequest(
-            request = { connect.sendMessage(selected, text) },
+            request = { sendWithReply(replyId) { connect.sendMessage(selected, text, replyId) } },
             onConnectionError = "Send outcome unknown. Refresh the conversation before retrying.",
         ) { message ->
             if (accessEpoch != epoch) return@runRequest
-            applyLive(ChatEvent.Message(message))
+            applySentMessage(message, replyId)
             draft = ""
         }
     }
 
+    private fun applySentMessage(message: ChatMessage, replyId: String?) {
+        applyLive(ChatEvent.Message(message))
+        replyTarget = null
+        if (BuildConfig.MESSAGE_ACTIONS_ENABLED && replyId != null &&
+            history?.messages?.any { it.id == message.id && it.replyToId == replyId } != true
+        ) {
+            notice = "Message sent without a quote. Update the server to send quoted replies."
+        }
+    }
+
+    private suspend fun <T> sendWithReply(replyId: String?, request: () -> T): T {
+        try {
+            return request()
+        } catch (error: AuthFailure) {
+            if (BuildConfig.MESSAGE_ACTIONS_ENABLED && replyId != null && error.status == 409) {
+                withContext(Dispatchers.Main.immediate) {
+                    if (replyTarget?.id == replyId) replyTarget = null
+                }
+                throw AuthFailure("Original message is unavailable. Your draft is still here.", 409)
+            }
+            throw error
+        }
+    }
+
+    fun postChatPoll(poll: ChatPoll, onPosted: () -> Unit) {
+        val selected = conversation ?: return
+        if (chatAccessDenied || offline) return
+        val content = poll.encode()
+        if (content.toByteArray().size > 4096) {
+            notice = "Shorten the question or answers before posting."
+            return
+        }
+        val epoch = accessEpoch
+        val replyId = replyTarget?.id
+        runRequest(
+            request = { sendWithReply(replyId) { connect.sendMessage(selected, content, replyId) } },
+            onConnectionError = "Post outcome unknown. Refresh the conversation before retrying.",
+        ) { message ->
+            if (accessEpoch == epoch) {
+                applySentMessage(message, replyId)
+                onPosted()
+            }
+        }
+    }
+
+    fun chatPollVotes(messageId: String, choices: Set<Int>? = null) = connect.chatPollVotes(messageId, choices)
+
     fun selectAttachment(uri: Uri?) {
         val selected = conversation ?: return
-        if (busy || chatAccessDenied) return
+        if (busy || chatAccessDenied || editTarget != null) return
+        clearAttachment()
         attachmentDraft = uri
-        attachmentDisplayName = null
         if (uri != null) viewModelScope.launch {
             val name = withContext(Dispatchers.IO) { runCatching { files.displayName(uri) }.getOrNull() }
             if (conversation?.key == selected.key && attachmentDraft == uri) attachmentDisplayName = name
         }
+    }
+
+    fun selectVoiceRecording(file: File): Boolean {
+        if (conversation == null || chatAccessDenied || attachmentDraft != null) {
+            file.delete()
+            return false
+        }
+        val context = getApplication<Application>()
+        attachmentDraft = FileProvider.getUriForFile(
+            context, "${context.packageName}.chat-camera", file, "Voice message.m4a",
+        )
+        voiceDraft = file
+        attachmentDisplayName = "Voice message"
+        return true
+    }
+
+    private fun clearAttachment() {
+        voiceDraft?.delete()
+        voiceDraft = null
+        attachmentDraft = null
+        attachmentDisplayName = null
+    }
+
+    override fun onCleared() {
+        clearAttachment()
+        super.onCleared()
     }
 
     private fun uploadAttachment(uri: Uri) {
@@ -541,16 +710,19 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
         if (busy || chatAccessDenied || offline || caption.toByteArray().size > 4096) return
         stopTyping()
         val epoch = accessEpoch
+        val replyId = replyTarget?.id
         uploading = true
         uploadPercent = null
         runRequest(
             request = {
                 var lastProgress: Int? = null
-                files.upload(selected, uri, caption) { progress ->
-                    if (progress != lastProgress) {
-                        lastProgress = progress
-                        viewModelScope.launch {
-                            if (uploading) uploadPercent = progress
+                sendWithReply(replyId) {
+                    files.upload(selected, uri, caption, replyId) { progress ->
+                        if (progress != lastProgress) {
+                            lastProgress = progress
+                            viewModelScope.launch {
+                                if (uploading) uploadPercent = progress
+                            }
                         }
                     }
                 }
@@ -558,12 +730,15 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
             onConnectionError = "Upload outcome unknown. Refresh the conversation before retrying.",
         ) {
             if (accessEpoch == epoch) {
-                applyLive(ChatEvent.Message(it))
-                attachmentDraft = null
-                attachmentDisplayName = null
+                applySentMessage(it, replyId)
+                clearAttachment()
                 draft = ""
             }
         }
+    }
+
+    fun downloadVoice(messageId: String, file: File) {
+        files.download(messageId) { file.outputStream() }
     }
 
     fun saveAttachment(messageId: String, destination: Uri) {
@@ -587,12 +762,18 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
         attachmentPreview = null
     }
 
+    fun messageActions(id: String) = connect.messageActions(id)
+
     fun deleteMessage(message: ChatMessage, forEveryone: Boolean) {
         if (chatAccessDenied || (forEveryone && !message.mine)) return
         val epoch = accessEpoch
-        runRequest({ connect.deleteMessage(message, forEveryone) }) {
-            if (accessEpoch == epoch) applyLive(ChatEvent.Deleted(message.id))
+        runRequest({ connect.deleteMessage(message, forEveryone) }) { deletedAt ->
+            if (accessEpoch == epoch) applyLive(ChatEvent.Deleted(message.id, deletedAt))
         }
+    }
+
+    fun requestRemoval(message: ChatMessage) {
+        runRequest({ connect.requestRemoval(message.id) }) { notice = "Removal request sent." }
     }
 
     fun refreshHistory() {
@@ -619,6 +800,34 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
         }
         syncPlansInBackground(selected)
     }
+
+    suspend fun loadQuotedMessage(id: String): Boolean {
+        if (history?.messages?.any { it.id == id && it.deletedAt == null } == true) return true
+        val selected = conversation ?: return false
+        val epoch = accessEpoch
+        val revision = chatRevision
+        val olderMessages = mutableListOf<ChatMessage>()
+        var cursor = history?.olderCursor ?: return false
+        var next: String? = cursor
+        try {
+            withContext(Dispatchers.IO) { connect.messageActions(id) }
+            while (conversation?.key == selected.key && accessEpoch == epoch) {
+                val page = withContext(Dispatchers.IO) { connect.history(selected, cursor) }
+                olderMessages += page.messages
+                next = page.olderCursor
+                if (page.messages.any { it.id == id } || next == null || next == cursor) break
+                cursor = next
+            }
+        } catch (_: IOException) {
+            return false
+        }
+        if (conversation?.key != selected.key || accessEpoch != epoch || chatAccessDenied) return false
+        val current = history ?: return false
+        replaceHistory(ChatPage(current.messages + olderMessages, next), revision)
+        return history?.messages?.any { it.id == id && it.deletedAt == null } == true
+    }
+
+    fun replyThumbnail(messageId: String): Bitmap = files.preview(messageId)
 
     fun loadOlder() {
         val selected = conversation ?: return
@@ -681,13 +890,14 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
                                 }
                             }
                             is ChatEvent.InvitesChanged -> syncInvites(event.channelId)
+                            is ChatEvent.Presence -> peerPresence = event
                             is ChatEvent.Typing -> remoteTyping(event)
                             is ChatEvent.Receipt -> applyLive(event)
                             is ChatEvent.Message -> {
                                 if (!selected.channel && !event.message.mine) sendReceipt("delivered", event.message.id)
                                 applyLive(event)
                             }
-                            is ChatEvent.Deleted -> applyLive(event)
+                            is ChatEvent.Deleted, is ChatEvent.Edited, is ChatEvent.RemovalRequested -> applyLive(event)
                         }
                     }
                 } catch (error: CancellationException) {
@@ -744,6 +954,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private fun resetSocketState() {
+        peerPresence = null
         stopTyping()
         sendFrame = null
         readJob?.cancel()
@@ -769,6 +980,15 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private fun applyLive(event: ChatEvent) {
+        if (event is ChatEvent.Deleted && (replyTarget?.id == event.id || editTarget?.id == event.id)) {
+            val removedReply = replyTarget?.id == event.id
+            clearMessageAction()
+            if (BuildConfig.MESSAGE_ACTIONS_ENABLED) {
+                if (replyTarget?.id == event.id) replyTarget = null
+                notice = if (removedReply) "Original message was removed. Your draft is still here."
+                    else "The message you were editing was deleted."
+            }
+        }
         if (event is ChatEvent.Receipt) {
             val status = maxOf(knownReceipts[event.id] ?: MessageReceipt.Sent, event.status)
             knownReceipts[event.id] = status
@@ -806,11 +1026,30 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
 
     private fun applyEvent(messages: List<ChatMessage>, event: ChatEvent): List<ChatMessage> =
         when (event) {
-            is ChatEvent.Message -> if (messages.any { it.id == event.message.id }) messages
-                else listOf(withReceipt(event.message)) + messages
-            is ChatEvent.Deleted -> messages.filterNot { it.id == event.id }
+            is ChatEvent.Message -> {
+                val incoming = event.message
+                if (messages.none { it.id == incoming.id }) listOf(withReceipt(incoming)) + messages
+                else if (incoming.replyToId == null) messages
+                else messages.map { it.withReplyReferenceFrom(incoming) }
+            }
+            is ChatEvent.Edited -> messages.map {
+                if (it.id == event.id && it.deletedAt == null && (it.editedAt == null ||
+                        Instant.parse(event.editedAt) > Instant.parse(it.editedAt))) {
+                    it.copy(content = event.content, editedAt = event.editedAt)
+                } else it
+            }
+            is ChatEvent.Deleted -> if (event.deletedAt == null) messages.filterNot { it.id == event.id }
+                else messages.map {
+                    if (it.id == event.id) it.copy(content = "", attachment = null, replyToId = null,
+                        editedAt = null, deletedAt = event.deletedAt, removalRequested = false)
+                    else it
+                }
+            is ChatEvent.RemovalRequested -> messages.map {
+                if (it.id == event.id && it.mine && it.deletedAt == null) it.copy(removalRequested = true) else it
+            }
             is ChatEvent.Receipt -> messages.map { if (it.id == event.id) withReceipt(it) else it }
-            is ChatEvent.Connected, is ChatEvent.Typing, is ChatEvent.PlanChanged, is ChatEvent.InvitesChanged -> messages
+            is ChatEvent.Connected, is ChatEvent.Presence, is ChatEvent.Typing,
+            is ChatEvent.PlanChanged, is ChatEvent.InvitesChanged -> messages
         }
 
     private fun withReceipt(message: ChatMessage): ChatMessage {
@@ -848,6 +1087,13 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
         selectedPlanId = null
         planDetail = null
         clearNotice()
+    }
+
+    fun startNewPlan() {
+        if (!busy && !offline && !chatAccessDenied && conversation != null) {
+            closePlan()
+            startPlanEditor()
+        }
     }
 
     fun startPlanEditor() {
@@ -892,7 +1138,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
 
     private fun updateCalendarSubscription() {
         val user = account
-        if (!isInForeground || (tab != ConnectTab.Plans && !BuildConfig.GROUP_INVITES_ENABLED) || conversation != null || user == null) {
+        if (!isInForeground || conversation != null || user == null) {
             calendarSocket?.cancel()
             calendarSocket = null
             return
@@ -1273,6 +1519,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private fun resetHome() {
+        clearMessageAction()
         chatSummaryRefresh?.cancel()
         dmReadJob?.cancel()
         pendingDmRead = null
@@ -1305,8 +1552,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
         plans = emptyList()
         conversation = null
         draft = ""
-        attachmentDraft = null
-        attachmentDisplayName = null
+        clearAttachment()
         attachmentPreview = null
         history = null
         friendDirectory = FriendDirectory.Search
