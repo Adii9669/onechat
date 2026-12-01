@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import com.onechat.app.ui.theme.OnechatDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +47,7 @@ internal fun ConversationDetails(model: AuthViewModel, chat: Conversation) {
         if (it != null && id != null) model.saveAttachment(id, it)
     }
     val messages = model.history?.messages.orEmpty()
-    AlertDialog(
+    OnechatDialog(
         onDismissRequest = model::closeConversationDetails,
         title = {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -161,7 +161,7 @@ private fun AboutConversation(model: AuthViewModel, chat: Conversation) {
     }
 
     when (val action = prompt) {
-        "rename" -> AlertDialog(
+        "rename" -> OnechatDialog(
             onDismissRequest = { prompt = null },
             title = { Text("Rename channel") },
             text = { OutlinedTextField(rename, { rename = it }, label = { Text("Name") }, singleLine = true, colors = onechatFieldColors()) },
@@ -173,7 +173,7 @@ private fun AboutConversation(model: AuthViewModel, chat: Conversation) {
             },
             dismissButton = { TextButton(onClick = { prompt = null }) { Text("Cancel") } },
         )
-        "add" -> AlertDialog(
+        "add" -> OnechatDialog(
             onDismissRequest = { prompt = null },
             title = { Text("Add a friend to the channel") },
             text = {
@@ -206,7 +206,7 @@ private fun AboutConversation(model: AuthViewModel, chat: Conversation) {
 
 @Composable
 internal fun ConfirmRemoval(name: String, dismiss: () -> Unit, remove: () -> Unit) {
-    AlertDialog(
+    OnechatDialog(
         onDismissRequest = dismiss,
         title = { Text("Remove $name?") },
         confirmButton = { TextButton(onClick = remove) { Text("Remove") } },

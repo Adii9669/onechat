@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
+import com.onechat.app.ui.theme.OnechatDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -38,7 +38,7 @@ internal enum class FriendDirectory(val title: String) {
 internal fun FriendRequestsDialog(model: AuthViewModel, onDismiss: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val directory = model.friendDirectory
-    AlertDialog(
+    OnechatDialog(
         onDismissRequest = { if (!model.busy) onDismiss() },
         title = { Text("Add friends") },
         text = {

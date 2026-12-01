@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import com.onechat.app.ui.theme.OnechatDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -81,7 +81,7 @@ internal fun GroupInviteDialog(model: AuthViewModel) {
     val clipboard = LocalClipboardManager.current
     val target = model.inviteTarget
     val validId = runCatching { UUID.fromString(publicId.trim()).toString() == publicId.trim().lowercase() }.getOrDefault(false)
-    AlertDialog(
+    OnechatDialog(
         onDismissRequest = model::closeInvites,
         title = { Text(if (channel == null) "Group invites" else "Invite to ${channel.name}") },
         text = {

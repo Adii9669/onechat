@@ -1,0 +1,127 @@
+package com.onechat.app.connect
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
+import com.onechat.app.R
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.onechat.app.auth.AuthViewModel
+import com.onechat.app.ui.theme.OnechatDialog
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MessageActionSheet(
+    model: AuthViewModel,
+    message: ChatMessage,
+    onDismiss: () -> Unit,
+    onCopy: () -> Unit,
+    onSaveAudio: (ChatAttachment) -> Unit,
+) {
+    var actions by remember(message.id) { mutableStateOf<MessageActions?>(null) }
+    var failed by remember(message.id) { mutableStateOf(false) }
+    var copyFeedback by remember(message.id) { mutableStateOf<String?>(null) }
+    var confirmRemoval by remember(message.id) { mutableStateOf(false) }
+    var deleteForEveryone by remember(message.id) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(message.id, message.editedAt, message.deletedAt, model.offline) {
+        actions = null
+        failed = model.offline
+        if (!model.offline) {
+            try {
+                actions = withContext(Dispatchers.IO) { model.messageActions(message.id) }
+            } catch (_: IOException) {
+                failed = true
+            }
+        }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+            Text("Message actions", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+            val allowed = actions
+            if (allowed == null) {
+                Text(if (failed) "Actions unavailable" else "Loading actions…", Modifier.padding(vertical = 12.dp))
+            } else {
+                if (allowed.reply) TextButton(enabled = !model.busy, onClick = {
+                    onDismiss()
+                    model.replyTo(message)
+                }) {
+                    Icon(painterResource(R.drawable.ic_reply), contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Reply")
+                }
+                if (allowed.edit) TextButton(enabled = !model.busy && model.attachmentDraft == null, onClick = {
+                    onDismiss()
+                    model.editChatMessage(message)
+                }) { Text("Edit") }
+                if (allowed.copy) TextButton(onClick = {
+                    copyFeedback = if (runCatching(onCopy).isSuccess) "Copied" else "Could not copy message."
+                }) { Text("Copy") }
+                copyFeedback?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                message.attachment?.takeIf { it.canPlayAudio }?.let { audio ->
+                    TextButton(enabled = !model.busy, onClick = {
+                        onDismiss()
+                        onSaveAudio(audio)
+                    }) { Text("Save audio") }
+                }
+                if (allowed.requestRemoval) TextButton(enabled = !model.busy, onClick = {
+                    confirmRemoval = true
+                }) { Text("Request removal") }
+                if (allowed.deleteForMe) TextButton(enabled = !model.busy, onClick = {
+                    deleteForEveryone = false
+                }) { Text("Delete for me") }
+                if (allowed.deleteForEveryone) TextButton(enabled = !model.busy, onClick = {
+                    deleteForEveryone = true
+                }) { Text("Delete for everyone") }
+            }
+        }
+    }
+    if (confirmRemoval) {
+        OnechatDialog(
+            onDismissRequest = { confirmRemoval = false },
+            title = { Text("Request removal?") },
+            text = { Text("The author will see your request on this message.") },
+            confirmButton = {
+                TextButton(enabled = !model.busy, onClick = {
+                    onDismiss()
+                    model.requestRemoval(message)
+                }) { Text("Send request") }
+            },
+            dismissButton = { TextButton(onClick = { confirmRemoval = false }) { Text("Cancel") } },
+        )
+    }
+    deleteForEveryone?.let { everyone ->
+        OnechatDialog(
+            onDismissRequest = { deleteForEveryone = null },
+            title = { Text(if (everyone) "Delete for everyone?" else "Delete for you?") },
+            text = { Text(if (everyone) "Everyone in this chat will lose access to the message." else "Others in this chat will still see the message.") },
+            confirmButton = {
+                TextButton(enabled = !model.busy, onClick = {
+                    onDismiss()
+                    model.deleteMessage(message, forEveryone = everyone)
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { deleteForEveryone = null }) { Text("Cancel") } },
+        )
+    }
+}

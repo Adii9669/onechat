@@ -20,7 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.material3.AlertDialog
+import com.onechat.app.ui.theme.OnechatDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -76,6 +76,7 @@ internal fun PlansCalendar(plans: List<Plan>, enabled: Boolean, onOpen: (String)
                 month.format(DateTimeFormatter.ofPattern("LLLL yyyy")),
                 modifier = Modifier.weight(1f).semantics { heading() },
                 style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
             )
             TextButton(onClick = {
                 monthText = month.plusMonths(1).toString()
@@ -104,9 +105,10 @@ internal fun PlansCalendar(plans: List<Plan>, enabled: Boolean, onOpen: (String)
                                     val active = date.toString() == selectedDay
                                     Surface(
                                         color = if (active) MaterialTheme.colorScheme.primaryContainer
-                                        else MaterialTheme.colorScheme.surface,
-                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                                            .selectable(selected = active, role = Role.Button) {
+                                        else MaterialTheme.colorScheme.surfaceContainerLow,
+                                        shape = MaterialTheme.shapes.small,
+                                        modifier = Modifier.weight(1f).padding(2.dp).heightIn(min = 48.dp)
+                                            .selectable(selected = active, enabled = enabled, role = Role.Button) {
                                                 selectedDay = date.toString().takeUnless { active }
                                             }.semantics {
                                                 val dayLabel = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
@@ -137,19 +139,19 @@ internal fun PlansCalendar(plans: List<Plan>, enabled: Boolean, onOpen: (String)
 internal fun PlanCard(plan: Plan, enabled: Boolean, counts: PlanCounts? = null, onOpen: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.large,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable(enabled = enabled, onClick = onOpen),
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Outlined.DateRange, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Text(plan.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             }
             Text(planTime(plan.startAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = MaterialTheme.shapes.small) {
+            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.small) {
                 Text(planStatus(plan.status), Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                    color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelMedium)
             }
             plan.location?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             counts?.let {
@@ -171,7 +173,7 @@ internal fun PlanDialogs(model: AuthViewModel) {
         PlanEditor(detail?.plan, participantLabel, model.busy, model.notice, model::savePlan, model::cancelPlanEditor)
     } else if (selected != null) {
         if (detail == null) {
-            AlertDialog(
+            OnechatDialog(
                 onDismissRequest = model::closePlan,
                 title = { Text("Plan details") },
                 text = { Text(model.notice ?: "Loading plan…") },
@@ -191,7 +193,7 @@ private fun PlanDetailDialog(model: AuthViewModel, detail: PlanDetail) {
     var confirm by rememberSaveable(plan.id) { mutableStateOf<String?>(null) }
     var pollEditor by rememberSaveable(plan.id) { mutableStateOf(false) }
     val myResponse = detail.participation.people.firstOrNull { it.id == model.account?.id }?.response
-    AlertDialog(
+    OnechatDialog(
         onDismissRequest = model::closePlan,
         title = { Text(plan.title) },
         text = {
@@ -246,7 +248,7 @@ private fun PlanDetailDialog(model: AuthViewModel, detail: PlanDetail) {
         dismissButton = { TextButton(onClick = model::refreshPlan, enabled = !model.busy) { Text("Refresh") } },
     )
     confirm?.let { action ->
-        AlertDialog(
+        OnechatDialog(
             onDismissRequest = { confirm = null },
             title = { Text(if (action == "delete") "Delete this plan for everyone?" else "Cancel this plan?") },
             confirmButton = {
@@ -284,7 +286,7 @@ private fun PlanPollEditor(model: AuthViewModel, close: () -> Unit) {
     val options = lines.lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
     val valid = question.isNotBlank() && options.size in 2..10 &&
         options.distinctBy { it.lowercase(Locale.ROOT) }.size == options.size
-    AlertDialog(
+    OnechatDialog(
         onDismissRequest = { if (!model.busy) close() },
         title = { Text("Create poll") },
         text = {

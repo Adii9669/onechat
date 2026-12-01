@@ -107,9 +107,9 @@ internal class AuthSession private constructor(context: Context) {
 
     fun put(path: String, body: JSONObject): String = authorized(path, body, method = "PUT").body
 
-    fun delete(path: String, body: JSONObject) {
-        authorized(path, body, method = "DELETE")
-    }
+    fun patch(path: String, body: JSONObject): String = authorized(path, body, method = "PATCH").body
+
+    fun delete(path: String, body: JSONObject): String = authorized(path, body, method = "DELETE").body
 
     fun mutate(path: String, method: String) {
         authorized(path, method = method)
@@ -140,6 +140,7 @@ internal class AuthSession private constructor(context: Context) {
     fun <T> attachment(path: String, read: (Response) -> T): T {
         val request = Request.Builder().url(checkNotNull(origin.resolve(path))).build()
         val redirect = authorizedResponse(request, transfers).use { response ->
+            if (response.code == 200 && request.url.queryParameter("stream") == "1") return read(response)
             if (response.code != 307) {
                 requireSuccess(response.toReply())
                 throw AuthFailure("Onechat did not provide an attachment URL.")
@@ -191,7 +192,7 @@ internal class AuthSession private constructor(context: Context) {
         }.build()
         return Request.Builder().url(url).apply {
             when (method) {
-                "POST", "PUT" -> method(method, (body?.toString() ?: "{}").toRequestBody("application/json".toMediaType()))
+                "POST", "PUT", "PATCH" -> method(method, (body?.toString() ?: "{}").toRequestBody("application/json".toMediaType()))
                 "DELETE" -> delete(body?.toString()?.toRequestBody("application/json".toMediaType()))
             }
         }.build()
@@ -211,7 +212,7 @@ internal class AuthSession private constructor(context: Context) {
                 }
             }.getOrDefault(reply.body).trim().take(200).ifBlank { "Request failed (${reply.code})." }
         }
-        throw AuthFailure(message, reply.code)
+        throw AuthFailure(message, reply.code, reply.body.takeIf { reply.code == 409 })
     }
 
     private fun account(reply: Reply): Account {
@@ -227,4 +228,8 @@ internal class AuthSession private constructor(context: Context) {
 
 internal data class Account(val id: String, val name: String)
 
-internal class AuthFailure(message: String, val status: Int? = null) : IOException(message)
+internal class AuthFailure(
+    message: String,
+    val status: Int? = null,
+    val conflictBody: String? = null,
+) : IOException(message)

@@ -5,8 +5,6 @@ import com.onechat.app.ui.theme.OnechatNotice
 import com.onechat.app.ui.theme.OnechatMark
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.Color
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
@@ -47,9 +45,7 @@ internal fun AuthScreen(model: AuthViewModel) {
     var username by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
     val password = model.authPassword
-    val amber = Color(0xFFE4A15A)
-    val backdrop = Color(0xFF0B0B0B)
-    val field = Color(0xFF0F0F0F)
+    val backdrop = MaterialTheme.colorScheme.surfaceContainerLowest
 
     LaunchedEffect(model.registered) {
         if (model.registered) {
@@ -66,14 +62,14 @@ internal fun AuthScreen(model: AuthViewModel) {
     ) {
         Surface(
             modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
-            color = Color(0xFF121212),
-            contentColor = Color(0xFFF2EBDD),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OnechatMark(48.dp, fill = amber, ink = backdrop)
+                    OnechatMark(48.dp)
                     Text("Onechat", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
                 }
                 if (!model.restoring) Text(
@@ -94,7 +90,7 @@ internal fun AuthScreen(model: AuthViewModel) {
                             singleLine = true,
                             enabled = !model.busy,
                             modifier = Modifier.fillMaxWidth(),
-                            colors = onechatFieldColors(container = field, focus = amber),
+                            colors = onechatFieldColors(),
                         )
                         if (signup) {
                             OutlinedTextField(
@@ -105,7 +101,7 @@ internal fun AuthScreen(model: AuthViewModel) {
                                 singleLine = true,
                                 enabled = !model.busy,
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = onechatFieldColors(container = field, focus = amber),
+                                colors = onechatFieldColors(),
                             )
                         }
                         OutlinedTextField(
@@ -118,7 +114,7 @@ internal fun AuthScreen(model: AuthViewModel) {
                             singleLine = true,
                             enabled = !model.busy,
                             modifier = Modifier.fillMaxWidth(),
-                            colors = onechatFieldColors(container = field, focus = amber),
+                            colors = onechatFieldColors(),
                         )
                         Button(
                             enabled = !model.busy && username.isNotBlank() &&
@@ -127,7 +123,6 @@ internal fun AuthScreen(model: AuthViewModel) {
                                 if (signup) model.signUp(username, email, password) else model.signIn(username, password)
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = amber, contentColor = backdrop),
                         ) { Text(if (signup) "Create account" else "Sign in") }
                         TextButton(
                             enabled = !model.busy,

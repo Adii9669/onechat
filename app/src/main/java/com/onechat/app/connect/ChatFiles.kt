@@ -17,7 +17,15 @@ import okhttp3.RequestBody
 import okio.BufferedSink
 import org.json.JSONObject
 
-internal data class ChatAttachment(val name: String, val canPreview: Boolean, val isMedia: Boolean)
+internal data class ChatAttachment(
+    val name: String,
+    val canPreview: Boolean,
+    val isMedia: Boolean,
+    val audioMimeType: Boolean = false,
+) {
+    // Older Android cache entries have only the filename. MP4 sniffing can also label M4A as video.
+    val canPlayAudio get() = audioMimeType || name.endsWith(".m4a", ignoreCase = true)
+}
 
 internal fun JSONObject.chatAttachment(): ChatAttachment? {
     if (isNull("fileUrl") || optString("fileUrl").isBlank()) return null
@@ -26,7 +34,8 @@ internal fun JSONObject.chatAttachment(): ChatAttachment? {
     return ChatAttachment(
         name = name,
         canPreview = !isNull("filePreviewUrl") && optString("filePreviewUrl").isNotBlank() && mimeType in previewTypes,
-        isMedia = mimeType.substringBefore('/') in setOf("image", "video", "audio"),
+        isMedia = mimeType.substringBefore('/') in setOf("image", "video", "audio") || name.endsWith(".m4a", ignoreCase = true),
+        audioMimeType = mimeType.startsWith("audio/"),
     )
 }
 
@@ -50,7 +59,9 @@ internal class ChatFiles(private val context: Context, private val session: Auth
         return name.ifBlank { "Attachment" } to size
     }
 
-    fun upload(conversation: Conversation, uri: Uri, caption: String, onProgress: (Int?) -> Unit): ChatMessage {
+    fun upload(
+        conversation: Conversation, uri: Uri, caption: String, replyToId: String?, onProgress: (Int?) -> Unit,
+    ): ChatMessage {
         val (name, size) = fileInfo(uri)
         if (size > MAX_FILE_BYTES) throw AuthFailure("Attachments must be 50 MB or smaller.")
         // SAF providers can report an unknown length. Stream with a hard limit in either case.
@@ -72,6 +83,7 @@ internal class ChatFiles(private val context: Context, private val session: Auth
             .addFormDataPart(target, conversation.id)
             .addFormDataPart("caption", caption)
             .addFormDataPart("file", name.ifBlank { "Attachment" }, file)
+            .apply { if (replyToId != null) addFormDataPart("replyToId", replyToId) }
             .build()
         return try {
             chatMessage(JSONObject(session.upload(body)).getJSONObject("message"))
@@ -81,11 +93,16 @@ internal class ChatFiles(private val context: Context, private val session: Auth
     }
 
     fun save(messageId: String, destination: Uri) {
-        session.attachment("/api/files/$messageId/download") { response ->
-            val data = response.body ?: throw AuthFailure("Attachment unavailable.")
-            val output = resolver.openOutputStream(destination, "wt")
+        download(messageId) {
+            resolver.openOutputStream(destination, "wt")
                 ?: throw AuthFailure("Could not open the selected destination.")
-            output.use { target -> data.byteStream().use { transfer(it, target) } }
+        }
+    }
+
+    fun download(messageId: String, openOutput: () -> OutputStream) {
+        session.attachment("/api/files/$messageId/download?stream=1") { response ->
+            val data = response.body ?: throw AuthFailure("Attachment unavailable.")
+            openOutput().use { output -> data.byteStream().use { transfer(it, output) } }
         }
     }
 

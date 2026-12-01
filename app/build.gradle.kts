@@ -39,6 +39,8 @@ android {
         versionName = "0.1.0"
         buildConfigField("boolean", "GROUP_INVITES_ENABLED",
             (providers.gradleProperty("onechatGroupInvites").orNull == "true").toString())
+        buildConfigField("boolean", "MESSAGE_ACTIONS_ENABLED",
+            (providers.gradleProperty("onechatMessageActions").orNull == "true").toString())
 
         buildConfigField("String", "API_BASE_URL", buildConfigString(providers.gradleProperty("onechatApiBaseUrl").orElse("").get()))
         buildConfigField("String", "WS_BASE_URL", buildConfigString(providers.gradleProperty("onechatWsBaseUrl").orElse("").get()))
