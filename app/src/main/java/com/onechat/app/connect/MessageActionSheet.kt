@@ -1,6 +1,19 @@
 package com.onechat.app.connect
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.semantics.Role
+import com.onechat.app.BuildConfig
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -9,9 +22,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.ui.res.painterResource
 import com.onechat.app.R
@@ -47,7 +58,16 @@ internal fun MessageActionSheet(
     LaunchedEffect(message.id, message.editedAt, message.deletedAt, model.offline) {
         actions = null
         failed = model.offline
-        if (!model.offline) {
+        if (!BuildConfig.MESSAGE_ACTIONS_ENABLED) {
+            actions = MessageActions(
+                reply = true,
+                edit = message.canEdit && !model.offline,
+                copy = message.content.isNotBlank(),
+                deleteForMe = true,
+                deleteForEveryone = message.mine,
+                requestRemoval = false,
+            )
+        } else if (!model.offline) {
             try {
                 actions = withContext(Dispatchers.IO) { model.messageActions(message.id) }
             } catch (_: IOException) {
@@ -62,37 +82,40 @@ internal fun MessageActionSheet(
             if (allowed == null) {
                 Text(if (failed) "Actions unavailable" else "Loading actions…", Modifier.padding(vertical = 12.dp))
             } else {
-                if (allowed.reply) TextButton(enabled = !model.busy, onClick = {
+                if (allowed.reply) MessageMenuRow("Reply", painterResource(R.drawable.ic_reply), !model.busy) {
                     onDismiss()
                     model.replyTo(message)
-                }) {
-                    Icon(painterResource(R.drawable.ic_reply), contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Reply")
                 }
-                if (allowed.edit) TextButton(enabled = !model.busy && model.attachmentDraft == null, onClick = {
+                if (allowed.edit) MessageMenuRow("Edit", rememberVectorPainter(Icons.Outlined.Edit),
+                    !model.busy && model.attachmentDraft == null) {
                     onDismiss()
                     model.editChatMessage(message)
-                }) { Text("Edit") }
-                if (allowed.copy) TextButton(onClick = {
+                }
+                if (allowed.copy) MessageMenuRow("Copy", painterResource(R.drawable.ic_copy), !model.busy) {
                     copyFeedback = if (runCatching(onCopy).isSuccess) "Copied" else "Could not copy message."
-                }) { Text("Copy") }
-                copyFeedback?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+                copyFeedback?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp)) }
                 message.attachment?.takeIf { it.canPlayAudio }?.let { audio ->
-                    TextButton(enabled = !model.busy, onClick = {
+                    MessageMenuRow("Save audio", painterResource(android.R.drawable.ic_menu_save), !model.busy) {
                         onDismiss()
                         onSaveAudio(audio)
-                    }) { Text("Save audio") }
+                    }
                 }
-                if (allowed.requestRemoval) TextButton(enabled = !model.busy, onClick = {
+                if (allowed.requestRemoval) MessageMenuRow("Request removal",
+                    rememberVectorPainter(Icons.Outlined.Warning), !model.busy) {
                     confirmRemoval = true
-                }) { Text("Request removal") }
-                if (allowed.deleteForMe) TextButton(enabled = !model.busy, onClick = {
+                }
+                if (allowed.deleteForMe && (allowed.reply || allowed.edit || allowed.copy || allowed.requestRemoval)) {
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                }
+                if (allowed.deleteForMe) MessageMenuRow("Delete for me",
+                    rememberVectorPainter(Icons.Outlined.Delete), !model.busy, destructive = true) {
                     deleteForEveryone = false
-                }) { Text("Delete for me") }
-                if (allowed.deleteForEveryone) TextButton(enabled = !model.busy, onClick = {
+                }
+                if (allowed.deleteForEveryone) MessageMenuRow("Delete for everyone",
+                    rememberVectorPainter(Icons.Outlined.Delete), !model.busy, destructive = true) {
                     deleteForEveryone = true
-                }) { Text("Delete for everyone") }
+                }
             }
         }
     }
@@ -124,4 +147,27 @@ internal fun MessageActionSheet(
             dismissButton = { TextButton(onClick = { deleteForEveryone = null }) { Text("Cancel") } },
         )
     }
+}
+
+
+@Composable
+private fun MessageMenuRow(
+    label: String,
+    icon: Painter,
+    enabled: Boolean,
+    destructive: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    val contentColor = if (enabled) color else color.copy(alpha = .38f)
+    ListItem(
+        headlineContent = { Text(label) },
+        leadingContent = { Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
+        colors = ListItemDefaults.colors(
+            containerColor = Color.Transparent,
+            headlineColor = contentColor,
+            leadingIconColor = contentColor,
+        ),
+        modifier = Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+    )
 }

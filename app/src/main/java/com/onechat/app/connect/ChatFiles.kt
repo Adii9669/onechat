@@ -1,14 +1,16 @@
 package com.onechat.app.connect
 
+import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import com.onechat.app.auth.AuthFailure
 import com.onechat.app.auth.AuthSession
 import java.io.File
-import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import okhttp3.MediaType.Companion.toMediaType
@@ -33,14 +35,39 @@ internal fun JSONObject.chatAttachment(): ChatAttachment? {
     val mimeType = optString("mimeType").substringBefore(';').lowercase()
     return ChatAttachment(
         name = name,
-        canPreview = !isNull("filePreviewUrl") && optString("filePreviewUrl").isNotBlank() && mimeType in previewTypes,
-        isMedia = mimeType.substringBefore('/') in setOf("image", "video", "audio") || name.endsWith(".m4a", ignoreCase = true),
+        canPreview = !isNull("filePreviewUrl") && optString("filePreviewUrl").isNotBlank() && (mimeType in previewTypes),
+        isMedia = (mimeType.substringBefore('/') in setOf("image", "video", "audio")) || name.endsWith(".m4a", ignoreCase = true),
         audioMimeType = mimeType.startsWith("audio/"),
     )
 }
 
 private val previewTypes = setOf("image/jpeg", "image/png", "image/gif", "image/webp", "image/avif", "image/bmp")
 private const val MAX_FILE_BYTES = 50L * 1024 * 1024
+
+internal fun attachmentThumbnail(resolver: ContentResolver, uri: Uri): Bitmap? {
+    if (resolver.getType(uri)?.startsWith("image/") != true) return null
+    val maxEdge = 192
+    if (Build.VERSION.SDK_INT >= 28) {
+        return ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+            val largest = maxOf(info.size.width, info.size.height)
+            if (largest > maxEdge) {
+                decoder.setTargetSize(
+                    (info.size.width.toLong() * maxEdge / largest).toInt().coerceAtLeast(1),
+                    (info.size.height.toLong() * maxEdge / largest).toInt().coerceAtLeast(1),
+                )
+            }
+        }
+    }
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    val source = resolver.openInputStream(uri) ?: return null
+    source.use { BitmapFactory.decodeStream(it, null, options) }
+    val largest = maxOf(options.outWidth, options.outHeight)
+    if (largest <= 0) return null
+    options.inJustDecodeBounds = false
+    options.inSampleSize = 1
+    while (largest / options.inSampleSize > maxEdge) options.inSampleSize *= 2
+    return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+}
 
 internal class ChatFiles(private val context: Context, private val session: AuthSession) {
     private val resolver get() = context.contentResolver
@@ -83,7 +110,7 @@ internal class ChatFiles(private val context: Context, private val session: Auth
             .addFormDataPart(target, conversation.id)
             .addFormDataPart("caption", caption)
             .addFormDataPart("file", name.ifBlank { "Attachment" }, file)
-            .apply { if (replyToId != null) addFormDataPart("replyToId", replyToId) }
+            .apply { replyToId?.let { addFormDataPart("replyToId", it) } }
             .build()
         return try {
             chatMessage(JSONObject(session.upload(body)).getJSONObject("message"))
